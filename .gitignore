@@ -34,3 +34,14 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+
+# overlayfs
+Code/W2-OCI/mycontainer/rootfs/*
+!Code/W2-OCI/mycontainer/rootfs/.gitkeep
+Code/W3-OverlayFS/work/*
+!Code/W3-OverlayFS/work/.gitkeep
+Code/W3-OverlayFS/merged/*
+!Code/W3-OverlayFS/merged/.gitkeep
+
+# other repos
+Code/W2-OCI/runc/

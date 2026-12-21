@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Linux Control Group v2（cgroup v2）学习指南</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #64748b;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --accent-hover: #1d4ed8;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --inline-code-bg: #eef2ff;
+      --inline-code-text: #3730a3;
+      --info-bg: #eff6ff;
+      --info-border: #3b82f6;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+      --danger-bg: #fef2f2;
+      --danger-border: #ef4444;
+      --success-bg: #ecfdf5;
+      --success-border: #10b981;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+      --sidebar-w: 280px;
+      --header-h: 58px;
+      --radius: 12px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --text: #f1f5f9;
+      --text-muted: #cbd5e1;
+      --text-subtle: #94a3b8;
+      --border: #1e293b;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --accent-hover: #93c5fd;
+      --code-bg: #020617;
+      --code-text: #e2e8f0;
+      --inline-code-bg: rgba(99, 102, 241, 0.18);
+      --inline-code-text: #c7d2fe;
+      --info-bg: rgba(59, 130, 246, 0.12);
+      --info-border: #60a5fa;
+      --warn-bg: rgba(245, 158, 11, 0.12);
+      --warn-border: #fbbf24;
+      --danger-bg: rgba(239, 68, 68, 0.12);
+      --danger-border: #f87171;
+      --success-bg: rgba(16, 185, 129, 0.12);
+      --success-border: #34d399;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 10px 25px -5px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 20px); }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      line-height: 1.72;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Reading Progress Bar */
+    #progress-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 3px;
+      width: 0%;
+      background: linear-gradient(90deg, #2563eb, #06b6d4, #10b981);
+      z-index: 1000;
+      transition: width 0.08s linear;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 200;
+      height: var(--header-h);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      gap: 16px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .menu-btn {
+      display: none;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-badge {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box input {
+      width: 210px;
+      padding: 6px 12px 6px 32px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s, width 0.2s;
+    }
+
+    .search-box input:focus {
+      border-color: var(--accent);
+      width: 260px;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      color: var(--text-subtle);
+      font-size: 13px;
+      pointer-events: none;
+    }
+
+    .btn-icon {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn-icon:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Main Layout */
+    .layout {
+      max-width: 1340px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      gap: 32px;
+      padding: 28px 24px 80px;
+    }
+
+    /* Sidebar TOC */
+    .sidebar {
+      position: sticky;
+      top: calc(var(--header-h) + 24px);
+      align-self: start;
+      max-height: calc(100vh - var(--header-h) - 48px);
+      overflow-y: auto;
+      padding-right: 8px;
+    }
+
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .toc-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-subtle);
+      margin: 0 0 10px 10px;
+    }
+
+    .toc-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .toc-list a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      line-height: 1.4;
+      border-left: 2px solid transparent;
+      transition: all 0.14s;
+    }
+
+    .toc-list a:hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .toc-list a.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+      border-left-color: var(--accent);
+    }
+
+    .toc-sub {
+      list-style: none;
+      padding-left: 14px;
+      margin: 2px 0 6px;
+    }
+
+    .toc-sub a {
+      font-size: 12.5px;
+      padding: 4px 10px;
+      color: var(--text-subtle);
+    }
+
+    /* Article Content */
+    .content {
+      min-width: 0;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 6%, var(--surface)) 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 34px;
+      box-shadow: var(--shadow-md);
+      margin-bottom: 28px;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: 30px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      margin: 0 0 18px;
+      color: var(--text-muted);
+      font-size: 15.5px;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-subtle);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+
+    .pill a { color: var(--accent); text-decoration: none; }
+    .pill a:hover { text-decoration: underline; }
+
+    /* Section Cards */
+    section.doc-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+      box-shadow: var(--shadow);
+    }
+
+    h2 {
+      margin: 0 0 18px;
+      font-size: 22px;
+      line-height: 1.3;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    h3 {
+      margin: 26px 0 12px;
+      font-size: 17.5px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h4 {
+      margin: 18px 0 8px;
+      font-size: 15.5px;
+      color: var(--text);
+    }
+
+    p { margin: 0 0 12px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    li strong { color: var(--text); }
+
+    code {
+      font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.875em;
+      background: var(--inline-code-bg);
+      color: var(--inline-code-text);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Code Blocks */
+    .code-wrap {
+      position: relative;
+      margin: 14px 0 18px;
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--code-bg);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .code-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      color: #94a3b8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+    .copy-btn.copied { background: #10b981; border-color: #10b981; color: #fff; }
+
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      color: var(--code-text);
+      font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    /* Callouts */
+    .callout {
+      border-left: 4px solid var(--info-border);
+      background: var(--info-bg);
+      padding: 14px 16px;
+      border-radius: 0 10px 10px 0;
+      margin: 14px 0 18px;
+      font-size: 14.5px;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .callout.warn { border-left-color: var(--warn-border); background: var(--warn-bg); }
+    .callout.danger { border-left-color: var(--danger-border); background: var(--danger-bg); }
+    .callout.success { border-left-color: var(--success-border); background: var(--success-bg); }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0 18px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      text-align: left;
+    }
+
+    thead th {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 700;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: color-mix(in srgb, var(--accent) 3%, transparent); }
+
+    /* Grid Cards */
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+      gap: 14px;
+      margin: 14px 0 18px;
+    }
+
+    .mini-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .mini-card .tag {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .mini-card h4 { margin: 0 0 6px; font-size: 15px; }
+    .mini-card p { margin: 0; font-size: 13.5px; color: var(--text-muted); }
+
+    /* Visual Diagrams */
+    .diagram-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin: 16px 0 20px;
+    }
+
+    .diagram-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-subtle);
+      margin-bottom: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .tree-diagram {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .tree-node {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 16px;
+      text-align: center;
+      min-width: 240px;
+      box-shadow: var(--shadow);
+    }
+
+    .tree-node.parent { border-color: var(--accent); }
+    .tree-node.leaf { border-color: var(--success-border); min-width: 190px; }
+    .tree-node-title { font-weight: 700; font-size: 14px; font-family: ui-monospace, monospace; }
+    .tree-node-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+
+    .tree-branches {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+      position: relative;
+      padding-top: 10px;
+    }
+
+    /* Memory Watermark Bar */
+    .watermark-track {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .wm-step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .wm-step.min { border-top-color: #10b981; }
+    .wm-step.low { border-top-color: #06b6d4; }
+    .wm-step.high { border-top-color: #f59e0b; }
+    .wm-step.max { border-top-color: #ef4444; }
+    .wm-name { font-family: ui-monospace, monospace; font-weight: 700; font-size: 13.5px; }
+    .wm-label { font-size: 12px; font-weight: 700; color: var(--text-subtle); margin: 2px 0 6px; }
+    .wm-desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+
+    /* Collapsible Details */
+    details.ref-details {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin: 14px 0;
+    }
+
+    details.ref-details summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14.5px;
+      color: var(--accent);
+      user-select: none;
+    }
+
+    details.ref-details[open] summary {
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* Search Highlight */
+    mark.hl {
+      background: #fde047;
+      color: #0f172a;
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+
+    /* Responsive */
+    @media (max-width: 960px) {
+      .layout {
+        grid-template-columns: 1fr;
+        padding: 18px 16px 60px;
+      }
+      .menu-btn { display: inline-flex; }
+      .sidebar {
+        position: fixed;
+        top: var(--header-h);
+        left: 0;
+        bottom: 0;
+        width: 280px;
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        padding: 18px 14px;
+        z-index: 300;
+        transform: translateX(-105%);
+        transition: transform 0.2s ease;
+        max-height: none;
+      }
+      .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-md); }
+      .search-box input { width: 140px; }
+      .search-box input:focus { width: 170px; }
+      .watermark-track { grid-template-columns: 1fr 1fr; }
+      section.doc-section { padding: 20px 18px; }
+      .hero { padding: 22px 20px; }
+    }
+
+    @media (max-width: 560px) {
+      .watermark-track { grid-template-columns: 1fr; }
+      .brand-text { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="progress-bar"></div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="menu-btn" id="menuToggle" aria-label="展开目录">☰ 目录</button>
+      <div class="brand">
+        <span class="brand-badge">cgroup v2</span>
+        <span class="brand-text">Linux Control Group v2 学习指南</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" placeholder="搜索关键字 (如 cpu.max / OOM)..." />
+      </div>
+      <button class="btn-icon" id="themeToggle" title="切换明暗主题">🌓 主题</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="toc-title">学习目录</div>
+      <ul class="toc-list" id="tocList">
+        <li><a href="#sec-1">1. 全局心智模型</a></li>
+        <li>
+          <a href="#sec-2">2. Core 核心机制与约束</a>
+          <ul class="toc-sub">
+            <li><a href="#sec-2-1">挂载与系统选项</a></li>
+            <li><a href="#sec-2-2">进程与线程组织</a></li>
+            <li><a href="#sec-2-3">两大结构铁律</a></li>
+            <li><a href="#sec-2-4">委派与防逃逸</a></li>
+            <li><a href="#sec-2-5">核心接口文件速查</a></li>
+          </ul>
+        </li>
+        <li><a href="#sec-3">3. 四大资源分配模型</a></li>
+        <li>
+          <a href="#sec-4">4. 核心控制器精讲</a>
+          <ul class="toc-sub">
+            <li><a href="#sec-4-1">CPU 控制器</a></li>
+            <li><a href="#sec-4-2">Memory 控制器</a></li>
+            <li><a href="#sec-4-3">IO 控制器</a></li>
+            <li><a href="#sec-4-4">PID 控制器</a></li>
+            <li><a href="#sec-4-5">Cpuset 控制器</a></li>
+            <li><a href="#sec-4-6">Device 及其他控制器</a></li>
+          </ul>
+        </li>
+        <li><a href="#sec-5">5. Cgroup Namespace</a></li>
+        <li><a href="#sec-6">6. v1 → v2 设计复盘</a></li>
+        <li><a href="#sec-7">7. 实战验证与排障速查</a></li>
+      </ul>
+    </aside>
+
+    <main class="content" id="docContent">
+      <!-- Hero -->
+      <div class="hero">
+        <div class="hero-eyebrow">📘 Linux Kernel Admin Guide · 精读整理版</div>
+        <h1>Control Group v2（cgroup v2）学习文档</h1>
+        <p>
+          围绕容器运行时（runc / containerd / systemd）最关心的核心语义，将内核权威文档整理为清晰易懂的学习路径：<strong>单棵统一树、进程/线程组织、控制器的层级铁律、CPU/Memory/IO 控制模型，以及与 Namespace 的协作机制</strong>。
+        </p>
+        <div class="hero-meta">
+          <span class="pill">🔗 原文：<a href="https://docs.kernel.org/admin-guide/cgroup-v2.html" target="_blank" rel="noreferrer">docs.kernel.org/admin-guide/cgroup-v2.html</a></span>
+          <span class="pill">✍️ 原作者：Tejun Heo</span>
+          <span class="pill">🧩 定位：Namespace 管「可见性」 · cgroup 管「资源配额」</span>
+        </div>
+      </div>
+
+      <!-- Section 1 -->
+      <section class="doc-section" id="sec-1">
+        <h2><span class="sec-num">01</span> 全局心智模型：一句话看懂 cgroup v2</h2>
+
+        <p>
+          如果把容器比作一间办公室：<strong>Namespace</strong> 决定房间里的人能看到哪张门牌、哪些进程和哪些网卡（隔离视图）；而 <strong>cgroup（Control Group，规范中永远全小写）</strong> 决定这间办公室最多能分到多少水电、CPU 时间和内存（资源计量与配额）。
+        </p>
+
+        <div class="card-grid">
+          <div class="mini-card">
+            <div class="tag">核心架构 · Part 1</div>
+            <h4>cgroup Core（核心层）</h4>
+            <p>负责把系统里的所有进程组织成一棵<strong>层级树（Hierarchy）</strong>，处理创建、迁移、冻结、事件通知与委派隔离。</p>
+          </div>
+          <div class="mini-card">
+            <div class="tag">核心架构 · Part 2</div>
+            <h4>Controllers（控制器）</h4>
+            <p>沿着这棵树分发并限制某类具体物理资源（CPU、Memory、IO、PID、Cpuset 等），也有不直接分资源的工具控制器（如 <code>perf_event</code>）。</p>
+          </div>
+        </div>
+
+        <h3>必须牢记的 4 条底层铁律</h3>
+        <ol>
+          <li><strong>单棵统一树（Single Unified Hierarchy）</strong>：不像 v1 每个控制器可以建一棵自己的树，v2 全局<strong>只有一棵树</strong>；系统中的每个进程<strong>有且仅属于树上的某一个 cgroup</strong>。</li>
+          <li><strong>默认进程粒度</strong>：同一进程的所有线程默认位于同一个 cgroup；<code>fork()</code> 创建的子进程自动继承父进程当前的 cgroup。</li>
+          <li><strong>迁移不影响已有后代</strong>：把进程 A 迁到新 cgroup，<strong>不会</strong>连带迁移 A 之前已经生出来的子孙进程。</li>
+          <li><strong>限制只严不松（单调收紧）</strong>：控制器启用后作用于整棵子树；下层节点设定的资源限制<strong>只能比上层更严格</strong>，绝不能覆盖并突破祖先的限制。</li>
+        </ol>
+      </section>
+
+      <!-- Section 2 -->
+      <section class="doc-section" id="sec-2">
+        <h2><span class="sec-num">02</span> Core 核心机制：进程组织与控制器规则</h2>
+
+        <h3 id="sec-2-1">2.1 挂载与系统选项</h3>
+        <p>挂载 cgroup v2 文件系统（magic number 为 <code>0x63677270</code>，即 <code>"cgrp"</code>）：</p>
+        <div class="code-wrap">
+          <div class="code-head"><span>bash</span><button class="copy-btn">复制</button></div>
+          <pre><code>mount -t cgroup2 none /sys/fs/cgroup</code></pre>
+        </div>
+        <ul>
+          <li><strong>与 v1 共存</strong>：所有支持 v2 且未绑定到 v1 层级的控制器会自动出现在 v2 根目录。可用内核启动参数 <code>cgroup_no_v1=all</code> 禁止 v1 劫持控制器。生产环境不要动态在 v1/v2 间搬迁控制器。</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>挂载选项</th><th>作用说明</th><th>关键备注</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>nsdelegate</code></td><td>把 cgroup namespace 边界自动视为<strong>委派边界</strong></td><td>系统级选项，仅 init namespace 挂载/重挂生效</td></tr>
+              <tr><td><code>favordynmods</code></td><td>降低频繁迁移任务、动态开关控制器的延迟</td><td>代价是 <code>fork</code>/<code>exit</code> 热路径开销增加；静态 <code>CLONE_INTO_CGROUP</code> 不受影响</td></tr>
+              <tr><td><code>memory_localevents</code></td><td><code>memory.events</code> 只统计当前组本地事件，不聚合子树</td><td>兼容旧语义；默认行为是包含整棵子树计数</td></tr>
+              <tr><td><code>memory_recursiveprot</code></td><td>自动将 <code>memory.min</code> / <code>memory.low</code> 保护递归应用到整棵子树</td><td>保护子树之间隔离，同时允许子树内部自由竞争</td></tr>
+              <tr><td><code>memory_hugetlb_accounting</code></td><td>将 HugeTLB 内存页计入 <code>memory.current</code></td><td>默认关闭；首次 page fault 记账失败会触发 <code>SIGBUS</code></td></tr>
+              <tr><td><code>pids_localevents</code></td><td><code>pids.events</code> 的 <code>max</code> 仅统计本组本地 fork 失败</td><td>默认统计整个子树的 <code>pids.max</code> 拦截次数</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="sec-2-2">2.2 进程与线程的组织方式</h3>
+        <h4>1）常规模式：进程（Domain）</h4>
+        <ul>
+          <li><strong>建组与删组</strong>：<code>mkdir $NAME</code> 建组；当目录下既无子目录也无活进程时可用 <code>rmdir</code> 删除（即使只剩 zombie 进程也算空，可直接删）。</li>
+          <li><strong><code>cgroup.procs</code>（读写）</strong>：读出本组所有 PID（无序，迁移或 PID 复用时可能出现重复）；写入某个 PID 即可迁移该进程。<strong>单次 <code>write(2)</code> 只迁一个进程</strong>，且写入任一线程的 PID 都会把该进程的全部线程一并迁走。zombie 进程不出现在此文件中，无法迁移。</li>
+          <li><strong><code>/proc/$PID/cgroup</code></strong>：v2 条目格式固定为 <code>0::$PATH</code>（如 <code>0::/test-cgroup/nested</code>）；若所属组已被删除的 zombie 进程，路径末尾会带 <code> (deleted)</code>。</li>
+        </ul>
+
+        <h4>2）线程模式（Thread Mode）</h4>
+        <p>当同一进程内部不同线程池需要差异化资源控制时，可将局部子树转为 <strong>threaded 模式</strong>：</p>
+        <ul>
+          <li><strong>支持的 Threaded Controllers</strong>：目前仅 4 个 —— <code>cpu</code>、<code>cpuset</code>、<code>perf_event</code>、<code>pids</code>（像 <code>memory</code>、<code>io</code> 这类归属整个进程地址空间的仍属于 <strong>Domain Controllers</strong>）。</li>
+          <li><strong>开启方式（单向不可逆）</strong>：向非 root 的 <code>cgroup.type</code> 写入 <code>"threaded"</code>，即加入父节点的资源域。往上最近的一个非 threaded 祖先叫 <strong>Threaded Domain（Thread Root）</strong>，整棵线程子树中与单线程无关的资源（如内存）都算在它头上。</li>
+          <li><strong><code>cgroup.type</code> 四种状态</strong>：<code>domain</code>（默认） / <code>domain threaded</code>（线程子树根） / <code>domain invalid</code>（拓扑非法，例如父节点是 threaded 但子节点刚创建为 domain，操作报 <code>EOPNOTSUPP</code>，需先写成 threaded） / <code>threaded</code>（线程组成员）。</li>
+          <li><strong><code>cgroup.threads</code></strong>：读写 TID，<strong>只能在同一个 Threaded Domain 内部</strong>迁移线程；在 <code>threaded</code> 组里读 <code>cgroup.procs</code> 会报 <code>EOPNOTSUPP</code>。</li>
+        </ul>
+
+        <h3 id="sec-2-3">2.3 两大核心结构铁律（最容易踩坑！）</h3>
+
+        <div class="callout info">
+          <div class="callout-title">💡 先分清：接口文件归“父节点”管</div>
+          <div>
+            <code>cgroup.controllers</code> 列出本组<strong>可用</strong>哪些控制器；而往本组的 <code>cgroup.subtree_control</code> 写入 <code>+cpu +memory</code>（原子操作，要么全成要么全败），是为<strong>本组的直接子目录</strong>开启控制——即在子目录里生成 <code>cpu.*</code>、<code>memory.*</code> 文件。非 <code>cgroup.</code> 开头的控制器文件，本质上是<strong>父组分配给下级的旋钮</strong>。
+          </div>
+        </div>
+
+        <ul>
+          <li><strong>铁律一 · Top-down Constraint（自顶向下约束）</strong>：父组未在 <code>cgroup.subtree_control</code> 开启的控制器，子组绝对无法开启；只要还有任一子组开着，父组就不能关掉。</li>
+          <li><strong>铁律二 · No Internal Process Constraint（无内部进程约束）</strong>：非 root 的 domain cgroup，<strong>只要自己里面还有活进程，就不能在自己的 <code>cgroup.subtree_control</code> 里开启 domain 控制器</strong>。</li>
+        </ul>
+
+        <div class="diagram-box">
+          <div class="diagram-title">图解：No Internal Process Constraint（为什么进程必须下沉到叶节点？）</div>
+          <div class="tree-diagram">
+            <div class="tree-node parent">
+              <div class="tree-node-title">parent/ (Domain)</div>
+              <div class="tree-node-sub"><code>cgroup.subtree_control</code> = <code>+cpu +memory</code><br/><code>cgroup.procs</code> = <strong>必须为空！</strong></div>
+            </div>
+            <div class="tree-branches">
+              <div class="tree-node leaf">
+                <div class="tree-node-title">child_a/ (Leaf)</div>
+                <div class="tree-node-sub"><code>cpu.*</code> / <code>memory.*</code> 生效<br/><code>cgroup.procs</code> = PID 101, 102</div>
+              </div>
+              <div class="tree-node leaf">
+                <div class="tree-node-title">child_b/ (Leaf)</div>
+                <div class="tree-node-sub"><code>cpu.*</code> / <code>memory.*</code> 生效<br/><code>cgroup.procs</code> = PID 103</div>
+              </div>
+            </div>
+          </div>
+          <p style="margin: 14px 0 0; font-size: 13px; color: var(--text-muted); text-align: center;">
+            设计动机：消除 v1 中“父节点自己的内部进程”与“子 cgroup”互相抢资源时的语义混乱（root 与 threaded 子树豁免）。实操时务必先建子目录把进程迁下去，再给父目录开 <code>subtree_control</code>。
+          </p>
+        </div>
+
+        <h3 id="sec-2-4">2.4 委派（Delegation）与防逃逸</h3>
+        <ul>
+          <li><strong>两种委派方式</strong>：① 赋予普通用户对子树目录及其 <code>cgroup.procs</code>、<code>cgroup.threads</code>、<code>cgroup.subtree_control</code> 的写权限（不给上层下发的限制文件写权限）；② 挂载时开启 <code>nsdelegate</code>，自动将 cgroup namespace 边界作为委派边界，内核仅放行 <code>/sys/kernel/cgroup/delegate</code> 列出的文件。</li>
+          <li><strong>防逃逸隔离（Containment）</strong>：非 root 用户迁移进程写 <code>cgroup.procs</code> 时，必须<strong>同时</strong>对“目标组 <code>cgroup.procs</code>”和“<strong>源组与目标组的最近公共祖先</strong>的 <code>cgroup.procs</code>”拥有写权限，否则返回 <code>-EACCES</code>；在 namespace 委派下，源和目标必须均对当前 cgroupns 可达，否则返回 <code>-ENOENT</code>。这确保被委派者既不能把外部进程拉进来，也不能把内部进程推出去。</li>
+        </ul>
+
+        <h3 id="sec-2-5">2.5 核心接口文件速查表 &amp; 最佳实践</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>文件名</th><th>权限</th><th>作用与关键细节</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>cgroup.procs</code> / <code>cgroup.threads</code></td><td>RW</td><td>按进程 PID / 线程 TID 查看与迁移</td></tr>
+              <tr><td><code>cgroup.type</code></td><td>RW</td><td>非 root：<code>domain</code> / <code>domain threaded</code> / <code>domain invalid</code> / <code>threaded</code></td></tr>
+              <tr><td><code>cgroup.controllers</code></td><td>RO</td><td>本组可用的控制器列表</td></tr>
+              <tr><td><code>cgroup.subtree_control</code></td><td>RW</td><td>给直接子组开关控制器（<code>+ctrl</code> / <code>-ctrl</code>）</td></tr>
+              <tr><td><code>cgroup.events</code></td><td>RO</td><td>非 root，支持 <code>poll</code>/<code>inotify</code>：<code>populated</code>（子树有活进程为 1）、<code>frozen</code>（已冻结为 1）</td></tr>
+              <tr><td><code>cgroup.freeze</code></td><td>RW</td><td>非 root，写 <code>1</code> 递归冻结整棵子树（仍可响应致命信号及移入移出）；<code>cgroup.stat.local</code> 记录 <code>frozen_usec</code></td></tr>
+              <tr><td><code>cgroup.kill</code></td><td>WO</td><td>非 root，写 <code>1</code> 原子 <code>SIGKILL</code> 整棵子树（防并发 fork/迁移竞态；<code>threaded</code> 节点报 <code>EOPNOTSUPP</code>）</td></tr>
+              <tr><td><code>cgroup.stat</code></td><td>RO</td><td><code>nr_descendants</code>、<code>nr_dying_descendants</code>（已删但尚有内存等引用未完全销毁的“垂死组”，不可再迁入进程）等</td></tr>
+              <tr><td><code>cgroup.max.descendants</code> / <code>.depth</code></td><td>RW</td><td>限制子孙数量与最大嵌套深度（默认 <code>max</code>）</td></tr>
+              <tr><td><code>cgroup.pressure</code></td><td>RW</td><td>开关该组自身 PSI 压力统计（<code>1</code>/<code>0</code>，非层级传播，用于减小深层树开销）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout warn">
+          <div class="callout-title">⚠️ 官方两大使用原则（Guidelines）</div>
+          <ul style="margin: 0;">
+            <li><strong>Organize Once and Control</strong>：迁移进程代价大，且<strong>内存等有状态资源不会随进程迁移而转移账单</strong>。请在启动时就放进正确的 cgroup，后续通过调整控制器参数动态调优，切忌频繁迁进程。</li>
+            <li><strong>Avoid Name Collisions</strong>：子目录和接口文件在同一个目录下！控制器名小写且永不以 <code>_</code> 开头，也不用 <code>job</code>/<code>service</code>/<code>slice</code>/<code>unit</code>/<code>workload</code> 开头或结尾——自建组建议以 <code>_</code> 开头或带这些后缀来防撞名。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Section 3 -->
+      <section class="doc-section" id="sec-3">
+        <h2><span class="sec-num">03</span> 四大资源分配模型与接口规范</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>模型</th><th>分配机制与特性</th><th>允许超卖？</th><th>标准命名与范围</th><th>典型代表</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Weights（权重）</strong></td><td>按活跃子组权重比瓜分，空闲资源可被其他组借用（work-conserving）</td><td>不适用（比值）</td><td><code>*.weight</code>：<code>[1, 10000]</code>，默认 <code>100</code></td><td><code>cpu.weight</code>, <code>io.weight</code></td></tr>
+              <tr><td><strong>Limits（上限）</strong></td><td>消费上限，超限即被限流、拒绝分配或触发 OOM</td><td><strong>是</strong>（子上限之和可超父上限）</td><td><code>*.max</code> / <code>*.high</code>：<code>[0, max]</code>，默认 <code>max</code></td><td><code>cpu.max</code>, <code>memory.max</code>, <code>io.max</code>, <code>pids.max</code></td></tr>
+              <tr><td><strong>Protections（保护）</strong></td><td>只要祖先未超保护线，本组受保护额度免于回收/抢占</td><td><strong>是</strong>（超配时按比例或上限缩减）</td><td><code>*.min</code>（硬保底）/ <code>*.low</code>（软保护）：默认 <code>0</code></td><td><code>memory.min</code>, <code>memory.low</code></td></tr>
+              <tr><td><strong>Allocations（独占分配）</strong></td><td>排他性独占有限资源</td><td><strong>否</strong>（超配直接写入失败或拒绝迁移）</td><td><code>[0, max]</code>，默认 <code>0</code></td><td>实时带宽分配模型</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>通用格式约定</strong>：文件格式分为换行分隔、空格分隔、Flat keyed（<code>KEY VAL</code>）和 Nested keyed（<code>KEY SUB_KEY=VAL</code>）。时间默认<strong>微秒（<code>usec</code>）</strong>；百分比至少保留两位小数（如 <code>13.40</code>）；无穷大统一写作 <code>max</code>；带设备覆盖项的文件首行以 <code>default $VAL</code> 开头。</p>
+      </section>
+
+      <!-- Section 4 -->
+      <section class="doc-section" id="sec-4">
+        <h2><span class="sec-num">04</span> 核心控制器精讲</h2>
+
+        <h3 id="sec-4-1">4.1 CPU 控制器（<code>cpu</code>）</h3>
+        <p>管理时间片比例与带宽上限（支持 fair-class 调度器与带回调的 BPF <code>sched_ext</code> 调度器；主频提示通过 <code>uclamp</code> 实现）。</p>
+        <div class="callout danger">
+          <div class="callout-title">🚨 实时进程踩坑提示（CONFIG_RT_GROUP_SCHED）</div>
+          <div>cgroup v2 尚未支持实时进程带宽控制。若内核开启了 <code>CONFIG_RT_GROUP_SCHED</code>，只要非 root cgroup 中存在任意 <code>SCHED_FIFO/RR/DEADLINE</code> 进程，就<strong>无法启用 <code>cpu</code> 控制器</strong>——必须先把这些 RT 进程迁回 root cgroup。</div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>接口文件</th><th>默认值</th><th>含义与用法</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>cpu.weight</code> / <code>.weight.nice</code></td><td><code>100</code> / <code>0</code></td><td>权重 <code>[1, 10000]</code>（<code>cpu.idle=1</code> 时显示 <code>0</code>）；对应 nice <code>[-20, 19]</code></td></tr>
+              <tr><td><code>cpu.max</code></td><td><code>max 100000</code></td><td>格式 <code>$MAX $PERIOD</code>（微秒）。如 <code>50000 100000</code> = 每 100ms 最多跑 50ms（0.5 核）；只写 1 个数只改 <code>$MAX</code></td></tr>
+              <tr><td><code>cpu.max.burst</code></td><td><code>0</code></td><td>突发借用带宽上限，范围 <code>[0, $MAX]</code></td></tr>
+              <tr><td><code>cpu.stat</code></td><td>只读</td><td>• 始终存在：<code>usage_usec</code>、<code>user_usec</code>、<code>system_usec</code>（含全部子孙）<br>• 开启控制器后新增：<code>nr_periods</code>、<code>nr_throttled</code>、<code>throttled_usec</code>、<code>nr_bursts</code>、<code>burst_usec</code>（<strong>非层级</strong>：仅统计本组自身 <code>cpu.max</code> 引起的节流）</td></tr>
+              <tr><td><code>cpu.stat.local</code></td><td>只读</td><td><code>throttled_usec</code>：本组运行队列<strong>实际承受的总节流时间（含祖先节流导致）</strong></td></tr>
+              <tr><td><code>cpu.uclamp.min</code> / <code>.max</code></td><td><code>0</code> / <code>max</code></td><td>百分比（如 <code>12.34</code>）向 <code>schedutil</code> 提示最低/最高期望算力（含实时进程）</td></tr>
+              <tr><td><code>cpu.idle</code> / <code>cpu.pressure</code></td><td><code>0</code> / -</td><td><code>cpu.idle=1</code> 设为极低优先级（类似 <code>SCHED_IDLE</code>）；PSI 压力统计</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="sec-4-2">4.2 Memory 控制器（<code>memory</code>）</h3>
+        <p>内存是<strong>有状态资源</strong>。追踪范围涵盖：用户态 <strong>Page Cache + 匿名页（<code>anon</code>）</strong>、内核对象（dentry / inode / pagetable / kernel_stack / slab）以及 <strong>TCP socket buffer（<code>sock</code>）</strong>。所有值单位为字节，写入非 <code>PAGE_SIZE</code> 倍数可能向上页对齐。</p>
+
+        <div class="diagram-box">
+          <div class="diagram-title">核心图解：Memory 四条水位线（从低到高）</div>
+          <div class="watermark-track">
+            <div class="wm-step min">
+              <div class="wm-name">memory.min</div>
+              <div class="wm-label">硬保底（默认 0）</div>
+              <div class="wm-desc">有效保护线内<strong>绝不回收</strong>；全系统无未受保护页时宁可触发 OOM。受祖先 min 限制。</div>
+            </div>
+            <div class="wm-step low">
+              <div class="wm-name">memory.low</div>
+              <div class="wm-label">软保护（默认 0）</div>
+              <div class="wm-desc">尽力保护不回收，除非无未受保护内存可回收；超出后按超额比例温和回收。</div>
+            </div>
+            <div class="wm-step high">
+              <div class="wm-name">memory.high</div>
+              <div class="wm-label">节流回收线（默认 max）</div>
+              <div class="wm-desc"><strong>推荐主力限流阀</strong>：超限后强行限速并同步直接回收，<strong>绝不杀进程</strong>（可配 <code>O_NONBLOCK</code>）。</div>
+            </div>
+            <div class="wm-step max">
+              <div class="wm-name">memory.max</div>
+              <div class="wm-label">硬上限（默认 max）</div>
+              <div class="wm-desc">极限兜底：回收压不下来时就在本组内调用 <strong>OOM killer</strong>（极少数情况临时超限）。</div>
+            </div>
+          </div>
+        </div>
+
+        <ul>
+          <li><strong>OOM 控制与观测</strong>：
+            <ul>
+              <li><code>memory.oom.group</code>（默认 <code>0</code>）：设为 <code>1</code> 表示整个 cgroup 是不可拆分的整体，触发 OOM 时<strong>全组及子孙同生共死</strong>（<code>oom_score_adj = -1000</code> 例外，且绝不误杀组外进程）。</li>
+              <li><code>memory.events</code>（含子树） / <code>memory.events.local</code>（仅本地）：记录 <code>low</code>、<code>high</code>、<code>max</code>、<code>oom</code>、<code>oom_kill</code>、<code>oom_group_kill</code>、<code>sock_throttled</code> 次数（支持文件变更事件）。</li>
+            </ul>
+          </li>
+          <li><strong>用量、峰值与主动回收</strong>：<code>memory.current</code>、<code>memory.peak</code>（向其写入任意非空字符串可按 FD 重置峰值）、<code>memory.reclaim</code>（如 <code>echo "1G" > memory.reclaim</code>，支持 <code>swappiness=[0-200, max]</code>，回收不足报 <code>-EAGAIN</code>）。</li>
+          <li><strong>Swap 与 Zswap 独立控制</strong>：v2 废弃了 v1 的混合计数，提供 <code>memory.swap.current</code> / <code>.peak</code> / <code>.max</code>（禁止继续换出匿名页，但可回收文件页继续跑）/ <code>.high</code>（“不归点”限流，用于用户态自定义 OOM 处理）/ <code>.events</code>，以及 <code>memory.zswap.current</code> / <code>.max</code> / <code>.writeback</code>。</li>
+          <li><strong>内存归属（Ownership）</strong>：按 <strong>First-touch</strong> 记账，<strong>迁移进程不会带走此前已占用的内存</strong>；多 cgroup 共享同一文件页时可通过 <code>POSIX_FADV_DONTNEED</code> 主动释放归属。</li>
+        </ul>
+
+        <details class="ref-details">
+          <summary>📖 展开查看：memory.stat 关键指标分组速查（按 key 查找，切勿硬编码行号）</summary>
+          <div class="table-wrap" style="margin-top: 8px;">
+            <table>
+              <thead><tr><th>类别</th><th>关键字段</th><th>说明</th></tr></thead>
+              <tbody>
+                <tr><td><strong>基础足迹</strong></td><td><code>anon</code>, <code>file</code>, <code>kernel</code>, <code>shmem</code>, <code>sock</code>, <code>hugetlb</code></td><td>匿名页、文件缓存（含 tmpfs/shmem）、总内核内存（含 <code>kernel_stack</code>/<code>pagetables</code>/<code>sec_pagetables</code>/<code>percpu</code>/<code>vmalloc</code>/<code>slab</code>）、socket 缓存等</td></tr>
+                <tr><td><strong>页状态与大页</strong></td><td><code>file_mapped</code>, <code>file_dirty</code>, <code>file_writeback</code>, <code>anon_thp</code>, <code>file_thp</code>, <code>shmem_thp</code></td><td>映射页、脏页、正在回写页及透明大页（THP）分布</td></tr>
+                <tr><td><strong>LRU 链表</strong></td><td><code>inactive_anon</code>, <code>active_anon</code>, <code>inactive_file</code>, <code>active_file</code>, <code>unevictable</code></td><td>内部页面回收链表统计（注：shmem 在 anon 链表上，故与 <code>anon</code>/<code>file</code> 不直接相等）</td></tr>
+                <tr><td><strong>缺页与回收</strong></td><td><code>pgfault</code>, <code>pgmajfault</code>, <code>pgscan_*</code>, <code>pgsteal_*</code>, <code>pswpin</code>, <code>pswpout</code>, <code>workingset_refault_*</code>, <code>zswpin</code>/<code>zswpout</code></td><td>排查抖动与直接回收压力的核心指标（<code>_kswapd</code> / <code>_direct</code> / <code>_proactive</code>）</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+
+        <h3 id="sec-4-3">4.3 IO 控制器（<code>io</code>）</h3>
+        <ul>
+          <li><strong><code>io.max</code>（<code>blk-throttle</code>）</strong>：按 <code>$MAJ:$MIN</code> 设备号限制 <code>rbps</code>、<code>wbps</code>、<code>riops</code>、<code>wiops</code>（用 <code>max</code> 清除单项限制）。</li>
+          <li><strong><code>io.weight</code>（<code>iocost</code> / BFQ）</strong>：默认 <code>default 100</code>，可按设备号覆盖 <code>[1, 10000]</code>；需在根组配置 <code>io.cost.qos</code> 和 <code>io.cost.model</code>。</li>
+          <li><strong><code>io.stat</code></strong>：按设备号统计 <code>rbytes</code>、<code>wbytes</code>、<code>rios</code>、<code>wios</code>、<code>dbytes</code>、<code>dios</code>。</li>
+          <li><strong>Writeback（脏页回写联动）</strong>：仅 <code>ext2</code>、<code>ext4</code>、<code>btrfs</code>、<code>f2fs</code>、<code>xfs</code> 支持 cgroup writeback；按 inode 归属记账，若长期由其他组写入（foreign pages）会切换 inode 归属。</li>
+          <li><strong><code>io.latency</code> &amp; <code>io.prio.class</code></strong>：按同级设定延迟目标，未达标时降低宽松同级组的队列深度（最低至 1）或对 swap/元数据注入人工延迟；支持 <code>no-change</code> / <code>promote-to-rt</code> / <code>restrict-to-be</code> / <code>idle</code> 优先级策略。</li>
+        </ul>
+
+        <h3 id="sec-4-4">4.4 PID 控制器（<code>pids</code>）</h3>
+        <p>防止 fork 炸弹耗尽任务槽（按内核 <strong>TID</strong> 计数）：</p>
+        <ul>
+          <li><code>pids.max</code>（默认 <code>max</code>）、<code>pids.current</code>、<code>pids.peak</code>、<code>pids.events(.local)</code>。</li>
+          <li>调小上限或迁入进程允许短暂出现 <code>pids.current &gt; pids.max</code>，但此后任何超限的 <code>fork()</code> / <code>clone()</code> 都会失败并返回 <code>-EAGAIN</code>。</li>
+        </ul>
+
+        <h3 id="sec-4-5">4.5 Cpuset 控制器（<code>cpuset</code>）</h3>
+        <ul>
+          <li><strong>核与节点约束</strong>：<code>cpuset.cpus</code> / <code>cpuset.cpus.effective</code>（受父级与 hotplug 约束）；<code>cpuset.mems</code> / <code>cpuset.mems.effective</code>（修改 <code>mems</code> 会触发内存页迁移，开销较大，建议启动前配好）。</li>
+          <li><strong>分区（Partition）机制</strong>：<code>cpuset.cpus.partition</code> 可设为 <code>member</code>（默认）、<code>root</code>（独占 <code>cpuset.cpus.exclusive.effective</code> 中的核心，组外不可用）、<code>isolated</code>（独占且关闭负载均衡与 unbound workqueue）。支持 local 与 remote 两种分区创建方式；状态异常时显示 <code>root invalid (&lt;reason&gt;)</code> 并触发事件通知。</li>
+        </ul>
+
+        <h3 id="sec-4-6">4.6 Device 及其他控制器速查</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>控制器</th><th>核心接口 / 机制</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Device</strong></td><td><strong>无文件接口</strong> · cgroup BPF (<code>BPF_PROG_TYPE_CGROUP_DEVICE</code>)</td><td>传入 <code>bpf_cgroup_dev_ctx</code>（含 mknod/read/write 与设备号），返回 <code>0</code> 则拒绝（<code>-EPERM</code>），否则放行</td></tr>
+              <tr><td><strong>RDMA (<code>rdma</code>)</strong></td><td><code>rdma.max</code>, <code>rdma.current</code>, <code>rdma.peak</code>, <code>rdma.events(.local)</code></td><td>限制 <code>hca_handle</code> / <code>hca_object</code>；同名设备需加 <code>index=N</code>，否则报 <code>-ENOTUNIQ</code></td></tr>
+              <tr><td><strong>DMEM (<code>dmem</code>)</strong></td><td><code>dmem.capacity</code>, <code>dmem.max</code>/<code>min</code>/<code>low</code>, <code>dmem.current</code>/<code>peak</code></td><td>按字节管理设备显存区域（如 <code>drm/0000:03:00.0/vram0</code>），语义同 memory</td></tr>
+              <tr><td><strong>HugeTLB</strong></td><td><code>hugetlb.&lt;size&gt;.current</code> / <code>.max</code> / <code>.events(.local)</code> / <code>.numa_stat</code></td><td>在 page fault 阶段执行大页配额检查</td></tr>
+              <tr><td><strong>Misc (<code>misc</code>)</strong></td><td><code>misc.capacity</code>, <code>misc.current</code>, <code>misc.peak</code>, <code>misc.max</code>, <code>misc.events(.local)</code></td><td>标量杂项资源；先用先扣，迁走进程不退还已计费用量</td></tr>
+              <tr><td><strong>perf_event</strong></td><td>无额外配置旋钮</td><td>未挂到 v1 时自动在 v2 启用，支持按 cgroup v2 路径过滤 <code>perf</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size: 13.5px; color: var(--text-subtle);">
+          注（Non-normative 提示）：root 组的进程在 <code>cpu</code> 中按线程 <code>nice</code> 映射权重（nice 0 ≈ 100）；在 <code>io</code> 中被放入一个权重为 <code>200</code> 的隐式叶子节点。
+        </p>
+      </section>
+
+      <!-- Section 5 -->
+      <section class="doc-section" id="sec-5">
+        <h2><span class="sec-num">05</span> Cgroup Namespace：与容器视角的配合</h2>
+        <p>若不启用 cgroup namespace，容器里读 <code>/proc/self/cgroup</code> 会直接暴露宿主机路径（如 <code>0::/batchjobs/container_id1</code>）。通过 <code>clone(2)</code> / <code>unshare(2)</code> 传入 <code>CLONE_NEWCGROUP</code> 可彻底虚拟化路径与挂载视图：</p>
+        <ul>
+          <li><strong><code>cgroupns root</code> 永久固定</strong>：创建 namespace 时调用进程所在的 cgroup 即成为该 ns 的 <code>cgroupns root</code>——<strong>即使创建者日后迁移到别的 cgroup，这个根也不会改变</strong>。</li>
+          <li><strong>三方视角差异</strong>（假设真实路径为 <code>/batchjobs/container_id1/sub_cgrp_1</code>）：
+            <ul>
+              <li>在本 ns 内查看：<code>0::/sub_cgrp_1</code>（根就是 <code>0::/</code>）。</li>
+              <li>在 init ns 查看：<code>0::/batchjobs/container_id1/sub_cgrp_1</code>。</li>
+              <li>在兄弟 ns（根在 <code>container_id2</code>）查看：<code>0::/../container_id2/sub_cgrp_1</code>。</li>
+            </ul>
+          </li>
+          <li><strong><code>setns(2)</code> 规则</strong>：需同时对当前 userns 和目标 cgroupns 的 userns 拥有 <code>CAP_SYS_ADMIN</code>；注意 <code>setns</code> <strong>不会</strong>自动迁移进程所属 cgroup。</li>
+          <li><strong>容器内挂载 <code>cgroup2</code></strong>：在非 init cgroupns 内（结合 mountns 与权限）执行 <code>mount -t cgroup2 none $MOUNT_POINT</code>，挂载出的文件系统根目录直接就是 <code>cgroupns root</code>。</li>
+        </ul>
+      </section>
+
+      <!-- Section 6 -->
+      <section class="doc-section" id="sec-6">
+        <h2><span class="sec-num">06</span> 设计复盘：为什么 v2 要全面取代 v1？</h2>
+        <p><strong>已被 v2 明确废弃的 v1 核心特性</strong>：多层级（含 <code>name=</code> 命名层级）、所有 v1 挂载选项、<code>tasks</code> 文件、<code>cgroup.clone_children</code>、以及无意义的 <code>/proc/cgroups</code>（改用根目录 <code>cgroup.controllers</code> 和 <code>cgroup.stat</code>）。</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>痛点维度</th><th>cgroup v1 的历史问题</th><th>cgroup v2 的解决之道</th></tr></thead>
+            <tbody>
+              <tr><td><strong>多层级混乱</strong></td><td>各控制器各自建树且正交，工具类控制器难共用；<code>/proc/$PID/cgroup</code> 无限膨胀；跨控制器无法协同</td><td><strong>单棵统一树</strong>，各控制器按需逐层向下开启，天然支持 memory+io writeback 等联动</td></tr>
+              <tr><td><strong>线程粒度滥用</strong></td><td>同进程线程随便分散在不同组；应用自查路径改 sysfs 当成 syscall API 用，竞态频发</td><td>默认<strong>进程粒度</strong>；仅对 4 个合理控制器开放可控的 <code>threaded</code> 子树</td></tr>
+              <tr><td><strong>内部节点竞争</strong></td><td>父节点既有进程又有子组时各控制器各自为战（hidden leaf / nice 混算 / 未定义）</td><td>核心层强制 <strong>No Internal Process Constraint</strong>，统一定位在叶子节点</td></tr>
+              <tr><td><strong>接口与事件混乱</strong></td><td>空组靠 fork 用户态 helper 通知（无法委派）；命名、单位和初始行为五花八门</td><td><code>cgroup.events</code> 原生 <code>poll</code>/<code>inotify</code>；统一 <code>weight</code>/<code>min</code>/<code>low</code>/<code>high</code>/<code>max</code> 与微秒/字节单位</td></tr>
+              <tr><td><strong>Memory 模型缺陷</strong></td><td><code>soft_limit</code> 全局红黑树无层级且过激；<code>limit_in_bytes</code> 只有杀且调小存在竞态；<code>memsw</code> 捆绑内存与 swap</td><td>可委派的 <code>memory.low</code>；节流不杀的 <code>memory.high</code> + 硬兜底 <code>memory.max</code>；拆出独立 <code>memory.swap.*</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Section 7 -->
+      <section class="doc-section" id="sec-7">
+        <h2><span class="sec-num">07</span> 实战验证与排障速查</h2>
+
+        <h3>7.1 快速自检与 systemd scope 实验</h3>
+        <div class="code-wrap">
+          <div class="code-head"><span>bash · 环境与限制验证</span><button class="copy-btn">复制</button></div>
+          <pre><code># 1. 确认系统挂载了纯 cgroup v2（输出 cgroup2fs）
+stat -fc %T /sys/fs/cgroup
+cat /sys/fs/cgroup/cgroup.controllers
+cat /proc/self/cgroup
+
+# 2. 验证 CPU 带宽限流（20% = 20ms / 100ms），观察 cpu.max 与 cpu.stat 的 nr_throttled
+systemd-run --user --scope -p CPUQuota=20% -- bash -c '
+  echo "cgroup: $(cat /proc/self/cgroup)"
+  yes > /dev/null &
+  PID=$!
+  sleep 2
+  kill $PID 2>/dev/null
+'
+
+# 3. 验证 Memory 硬上限与 OOM（限制 32M、关闭 swap，触发退出码 137 / OOM 事件）
+systemd-run --user --scope -p MemoryMax=32M -p MemorySwapMax=0 -- python3 -c '
+a = bytearray(64 * 1024 * 1024)
+'</code></pre>
+        </div>
+
+        <h3>7.2 常见报错排查速查表</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>错误码</th><th>最常见原因</th></tr></thead>
+            <tbody>
+              <tr><td><code>EBUSY</code></td><td>写 <code>cgroup.subtree_control</code> 时：当前非 root 组里<strong>还有活进程</strong>（违反 No Internal Process Constraint）；或父组没开；或内核开启 <code>CONFIG_RT_GROUP_SCHED</code> 且非 root 存在 RT 进程</td></tr>
+              <tr><td><code>ENOENT</code></td><td>父组还没向本组下发该控制器（先检查上层 <code>cgroup.subtree_control</code>）；或跨 cgroupns 迁移路径不可达</td></tr>
+              <tr><td><code>EACCES</code></td><td>委派隔离阻断：非 root 迁移进程时，对源与目标的<strong>最近公共祖先</strong> <code>cgroup.procs</code> 没有写权限</td></tr>
+              <tr><td><code>EOPNOTSUPP</code></td><td>节点处于 <code>domain invalid</code>；或在 <code>threaded</code> 节点读 <code>cgroup.procs</code> / 写 <code>cgroup.kill</code>；或向 <code>threaded</code> 子树开启 domain 控制器</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('themeToggle');
+      const savedTheme = localStorage.getItem('cgroup_doc_theme');
+      const preferDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+      function applyTheme(t) {
+        root.setAttribute('data-theme', t);
+        themeBtn.textContent = t === 'dark' ? '☀️ 浅色' : '🌙 深色';
+      }
+      applyTheme(savedTheme || (preferDark ? 'dark' : 'light'));
+
+      themeBtn.addEventListener('click', () => {
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('cgroup_doc_theme', next);
+        applyTheme(next);
+      });
+
+      // Mobile sidebar toggle
+      const sidebar = document.getElementById('sidebar');
+      const menuToggle = document.getElementById('menuToggle');
+      menuToggle.addEventListener('click', () => sidebar.classList.toggle('open'));
+      sidebar.querySelectorAll('a').forEach(a => {
+        a.addEventListener('click', () => sidebar.classList.remove('open'));
+      });
+
+      // Reading progress bar + Scroll spy
+      const progressBar = document.getElementById('progress-bar');
+      const tocLinks = Array.from(document.querySelectorAll('#tocList a'));
+      const targets = tocLinks
+        .map(a => document.querySelector(a.getAttribute('href')))
+        .filter(Boolean);
+
+      function onScroll() {
+        const docH = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docH > 0 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;
+        progressBar.style.width = pct.toFixed(1) + '%';
+
+        let activeId = targets[0] ? targets[0].id : '';
+        for (const el of targets) {
+          if (el.getBoundingClientRect().top <= 120) {
+            activeId = el.id;
+          }
+        }
+        tocLinks.forEach(a => {
+          a.classList.toggle('active', a.getAttribute('href') === '#' + activeId);
+        });
+      }
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+
+      // Copy code buttons
+      document.querySelectorAll('.copy-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const code = btn.closest('.code-wrap').querySelector('pre').innerText;
+          try {
+            await navigator.clipboard.writeText(code);
+            btn.textContent = '已复制 ✓';
+            btn.classList.add('copied');
+            setTimeout(() => {
+              btn.textContent = '复制';
+              btn.classList.remove('copied');
+            }, 1500);
+          } catch {
+            btn.textContent = '请手动复制';
+          }
+        });
+      });
+
+      // Lightweight keyword filter/highlight
+      const searchInput = document.getElementById('searchInput');
+      const docContent = document.getElementById('docContent');
+      const sections = Array.from(docContent.querySelectorAll('section.doc-section'));
+      let lastQuery = '';
+
+      function clearHighlights() {
+        docContent.querySelectorAll('mark.hl').forEach(m => {
+          const parent = m.parentNode;
+          parent.replaceChild(document.createTextNode(m.textContent), m);
+          parent.normalize();
+        });
+      }
+
+      function highlightNode(node, regex) {
+        if (node.nodeType === 3) {
+          const val = node.nodeValue;
+          if (!regex.test(val)) return;
+          regex.lastIndex = 0;
+          const frag = document.createDocumentFragment();
+          let lastIdx = 0;
+          let match;
+          while ((match = regex.exec(val)) !== null) {
+            if (match.index > lastIdx) {
+              frag.appendChild(document.createTextNode(val.slice(lastIdx, match.index)));
+            }
+            const mark = document.createElement('mark');
+            mark.className = 'hl';
+            mark.textContent = match[0];
+            frag.appendChild(mark);
+            lastIdx = regex.lastIndex;
+          }
+          if (lastIdx < val.length) {
+            frag.appendChild(document.createTextNode(val.slice(lastIdx)));
+          }
+          node.parentNode.replaceChild(frag, node);
+        } else if (node.nodeType === 1 && !['SCRIPT', 'STYLE', 'MARK'].includes(node.tagName)) {
+          Array.from(node.childNodes).forEach(c => highlightNode(c, regex));
+        }
+      }
+
+      searchInput.addEventListener('input', () => {
+        const q = searchInput.value.trim();
+        if (q === lastQuery) return;
+        lastQuery = q;
+        clearHighlights();
+
+        if (!q) {
+          sections.forEach(s => (s.style.display = ''));
+          return;
+        }
+
+        const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(esc, 'gi');
+        let firstHit = null;
+
+        sections.forEach(sec => {
+          const matched = sec.textContent.toLowerCase().includes(q.toLowerCase());
+          sec.style.display = matched ? '' : 'none';
+          if (matched) {
+            sec.querySelectorAll('details.ref-details').forEach(d => (d.open = true));
+            highlightNode(sec, regex);
+            if (!firstHit) firstHit = sec.querySelector('mark.hl');
+          }
+        });
+
+        if (firstHit) {
+          firstHit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

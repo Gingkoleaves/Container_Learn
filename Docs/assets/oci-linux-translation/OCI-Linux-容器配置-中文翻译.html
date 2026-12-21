@@ -1,0 +1,2239 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OCI Linux 容器配置 · 中文翻译与解释</title><style>
+:root{color-scheme:light;--ink:#172b3a;--muted:#566879;--blue:#1261a0;--line:#d9e2eb}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f5f7fa;font:17px/1.85 system-ui,"Microsoft YaHei",sans-serif}
+nav{position:fixed;inset:0 auto 0 0;width:280px;overflow:auto;padding:24px 20px;border-right:1px solid var(--line);background:white;font-size:14px}
+nav a{display:block;padding:4px 0;text-decoration:none}a{color:var(--blue)}main{max-width:1100px;margin-left:280px;padding:36px 52px 80px;background:white;min-height:100vh}
+h1{font-size:32px;line-height:1.4}h2{font-size:26px;margin-top:0;border-bottom:2px solid var(--line);padding-bottom:12px;line-height:1.5}section{padding-top:32px;margin-top:24px;scroll-margin-top:12px}p{margin:14px 0}
+pre{background:#f0f4f8;padding:18px;overflow-x:auto;border-radius:8px;font-size:14px;line-height:1.6}code{font-family:Consolas,monospace;overflow-wrap:anywhere}p code,li code,td code{background:#eef3f7;padding:2px 4px;border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:18px 0}th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}th{background:#edf3f9}
+blockquote{margin:22px 0;border-left:4px solid #2c81b8;padding:4px 18px;background:#eff7fc;font-size:16px}
+details{margin:20px 0;color:var(--muted)}summary{cursor:pointer;font-weight:600}details pre{white-space:pre-wrap;overflow-wrap:anywhere}.meta{color:var(--muted);font-size:14px}.example{font-size:16px;color:var(--muted)}
+@media(max-width:900px){nav{position:static;width:auto;max-height:280px;border-bottom:1px solid var(--line)}main{margin:0;padding:24px 18px}table{display:block;overflow:auto}}
+@media print{nav,details{display:none}main{margin:0;max-width:none;padding:0}body{font-size:11pt;background:white}section{break-before:auto}pre{white-space:pre-wrap}h2{break-after:avoid}}
+</style></head><body><nav><strong>章节目录</strong>
+<a href="#s1">1. Linux 容器配置</a>
+<a href="#s2">2. 默认文件系统</a>
+<a href="#s3">3. 命名空间（Namespaces）</a>
+<a href="#s4">4. 用户命名空间映射</a>
+<a href="#s5">5. 时间命名空间偏移</a>
+<a href="#s6">6. 设备</a>
+<a href="#s7">7. 默认设备</a>
+<a href="#s8">8. 网络设备</a>
+<a href="#s9">9. 命名空间生命周期与容器终止</a>
+<a href="#s10">10. 控制组（cgroups）</a>
+<a href="#s11">11. Cgroup 路径</a>
+<a href="#s12">12. Cgroup 所有权</a>
+<a href="#s13">13. 允许访问的设备列表</a>
+<a href="#s14">14. 内存</a>
+<a href="#s15">15. CPU</a>
+<a href="#s16">16. 块设备 I/O</a>
+<a href="#s17">17. 大页限制</a>
+<a href="#s18">18. 网络资源控制</a>
+<a href="#s19">19. 任务数量（PIDs）</a>
+<a href="#s20">20. RDMA</a>
+<a href="#s21">21. 统一层级（Unified）</a>
+<a href="#s22">22. Intel 资源管理技术（IntelRdt）</a>
+<a href="#s23">23. 内存分配策略</a>
+<a href="#s24">24. 内核参数（Sysctl）</a>
+<a href="#s25">25. 系统调用过滤（Seccomp）</a>
+<a href="#s26">26. 容器进程状态</a>
+<a href="#s27">27. 根文件系统的挂载传播</a>
+<a href="#s28">28. 屏蔽路径</a>
+<a href="#s29">29. 只读路径</a>
+<a href="#s30">30. 挂载安全标签</a>
+<a href="#s31">31. Linux 执行个性（Personality）</a>
+<a href="#references">原文引用与许可证</a></nav><main><h1>OCI Linux 容器配置<br>中文翻译与解释</h1>
+<p class="meta">来源：<a href="https://github.com/opencontainers/runtime-spec/blob/daf62c303ae60555e30974117c51e54a74cc54d7/config-linux.md">opencontainers/runtime-spec / config-linux.md</a><br>固定提交：<code>daf62c303ae60555e30974117c51e54a74cc54d7</code> · 整理日期：2026-12-10</p>
+<p>本文按原文顺序覆盖全部正文章节，翻译字段、类型、约束和行为；英文原文及原始示例可逐节对照。长句拆分、部分字段改成表格以方便阅读，补充理解统一标为“译注”，不属于 OCI 的规范要求。</p>
+<p><strong>术语约定：</strong> MUST＝必须，MUST NOT＝不得，SHOULD＝应当，SHOULD NOT＝不应当，MAY＝可以；REQUIRED＝字段必填，OPTIONAL＝字段可选。可选字段不代表写了以后可以忽略其约束。<code>uint32</code>、<code>uint64</code> 是指字段取值范围，JSON 本身不会写这些类型名。</p>
+<p><strong>阅读位置：</strong> <code>namespaces</code>、<code>uidMappings</code>、<code>seccomp</code> 等位于 <code>linux</code> 下；设备访问列表、内存、CPU、I/O、HugeTLB、网络资源、pids、rdma 和 <code>unified</code> 位于 <code>linux.resources</code> 下。例子多数是 JSON 片段，不是完整 <code>config.json</code>，不能直接当作独立文件运行。</p>
+<p><strong>来源与修改声明：</strong> 原文为 Open Container Initiative runtime-spec 项目内容，按 Apache License 2.0 提供。Copyright 2015 The Linux Foundation。此文件是非官方中文翻译，增加了教学注释、目录、排版及标明的示例纠错。原文快照、提交号和 LICENSE 随译文保存在同一目录。<code>main</code> 分支会变化，本译文以以上固定提交为准。</p>
+
+<section id="s1"><h2>1. Linux 容器配置</h2>
+<p>本文定义容器配置中 <strong>Linux 专用部分</strong>的结构。Linux 容器规范利用命名空间（namespaces）、控制组（cgroups）、能力（capabilities）、Linux 安全模块（LSM）、文件系统隔离环境等内核功能，实现规范要求。</p>
+<blockquote>
+<p><strong>译注：</strong> 本文主要对应 <code>config.json</code> 的 <code>linux</code> 对象，但下文资源控制字段位于 <code>linux.resources</code> 内。<code>process</code>、<code>root</code>、<code>mounts</code> 等通用字段在另一份 <code>config.md</code> 中定义。不要把文中所有字段都直接放到 <code>linux</code> 下一层。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre># &lt;a name=&quot;linuxContainerConfiguration&quot; /&gt;Linux Container Configuration
+
+This document describes the schema for the [Linux-specific section](config.md#platform-specific-configuration) of the [container configuration](config.md).
+The Linux container specification uses various kernel features like namespaces, cgroups, capabilities, LSM, and filesystem jails to fulfill the spec.</pre></details></section>
+<section id="s2"><h2>2. 默认文件系统</h2>
+<p>Linux 的应用程序二进制接口（ABI）不仅包括系统调用，也包括若干特殊文件路径。预期在 Linux 环境运行的应用，很可能要求这些路径已正确配置。</p>
+<p>每个容器的文件系统中<strong>应当</strong>提供以下文件系统：</p>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th>文件系统类型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/proc</code></td>
+<td><code>proc</code></td>
+</tr>
+<tr>
+<td><code>/sys</code></td>
+<td><code>sysfs</code></td>
+</tr>
+<tr>
+<td><code>/dev/pts</code></td>
+<td><code>devpts</code></td>
+</tr>
+<tr>
+<td><code>/dev/shm</code></td>
+<td><code>tmpfs</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>译注：</strong> 这些不是普通的数据目录。<code>/proc</code> 提供进程和内核信息，<code>/sys</code> 提供设备及内核对象视图，<code>/dev/pts</code> 用于伪终端，<code>/dev/shm</code> 通常用于共享内存。仅创建同名空目录不等于提供了相应文件系统。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxDefaultFilesystems&quot; /&gt;Default Filesystems
+
+The Linux ABI includes both syscalls and several special file paths.
+Applications expecting a Linux environment will very likely expect these file paths to be set up correctly.
+
+The following filesystems SHOULD be made available in each container&#x27;s filesystem:
+
+| Path     | Type   |
+| -------- | ------ |
+| /proc    | [proc][] |
+| /sys     | [sysfs][]  |
+| /dev/pts | [devpts][] |
+| /dev/shm | [tmpfs][]  |</pre></details></section>
+<section id="s3"><h2>3. 命名空间（Namespaces）</h2>
+<p>命名空间把全局系统资源封装起来，使其中的进程看起来拥有该资源的独立实例。对这些资源的修改，对同一命名空间中的其他进程可见，对外部进程不可见。更多背景见 <code>namespaces(7)</code>。</p>
+<p>使用 <code>linux.namespaces</code> 数组配置命名空间，每项的字段如下。</p>
+<p><strong><code>type</code>：字符串，必填。</strong> 命名空间类型。运行时<strong>应当</strong>支持：</p>
+<table>
+<thead>
+<tr>
+<th>值</th>
+<th>原文定义的用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pid</code></td>
+<td>容器内进程只能看到同一容器或同一 PID 命名空间内的其他进程</td>
+</tr>
+<tr>
+<td><code>network</code></td>
+<td>容器拥有自己的网络栈</td>
+</tr>
+<tr>
+<td><code>mount</code></td>
+<td>容器拥有独立的挂载表</td>
+</tr>
+<tr>
+<td><code>ipc</code></td>
+<td>容器内进程通过系统级 IPC 与同一容器内的其他进程通信</td>
+</tr>
+<tr>
+<td><code>uts</code></td>
+<td>容器可以拥有自己的主机名和域名</td>
+</tr>
+<tr>
+<td><code>user</code></td>
+<td>将宿主机用户 ID、组 ID 映射为容器内的用户和组 ID</td>
+</tr>
+<tr>
+<td><code>cgroup</code></td>
+<td>容器获得 cgroup 层级结构的独立视图</td>
+</tr>
+<tr>
+<td><code>time</code></td>
+<td>容器可以拥有自己的时钟视图</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code>path</code>：字符串，可选。</strong> 指向命名空间文件。它<strong>必须</strong>是运行时挂载命名空间内的绝对路径。运行时<strong>必须</strong>把容器进程放入该路径关联的命名空间；如果该命名空间类型与 <code>type</code> 不符，<strong>必须报错</strong>。</p>
+<p>若该项没有指定 <code>path</code>，运行时<strong>必须</strong>新建对应类型的容器命名空间。</p>
+<p>若数组中完全没有列出某种命名空间，容器<strong>必须继承</strong>运行时的对应命名空间。若同一个 <code>type</code> 出现多次，运行时<strong>必须报错</strong>。</p>
+<blockquote>
+<p><strong>译注：</strong> “列出类型但不写 path”与“根本不列出该类型”正好不同：前者新建，后者继承。<code>cgroup</code> namespace 只隔离视图，资源额度要另配 <code>resources</code>。这里的 IPC 主要指受该 namespace 管理的 System V IPC、POSIX 消息队列等，不表示所有跨进程通信都被禁止。PID namespace 有父子层级；时间 namespace 也不是给每个容器重新造一套硬件时钟。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;namespaces&quot;: [
+    {
+        &quot;type&quot;: &quot;pid&quot;,
+        &quot;path&quot;: &quot;/proc/1234/ns/pid&quot;
+    },
+    {
+        &quot;type&quot;: &quot;network&quot;,
+        &quot;path&quot;: &quot;/var/run/netns/neta&quot;
+    },
+    {
+        &quot;type&quot;: &quot;mount&quot;
+    },
+    {
+        &quot;type&quot;: &quot;ipc&quot;
+    },
+    {
+        &quot;type&quot;: &quot;uts&quot;
+    },
+    {
+        &quot;type&quot;: &quot;user&quot;
+    },
+    {
+        &quot;type&quot;: &quot;cgroup&quot;
+    },
+    {
+        &quot;type&quot;: &quot;time&quot;
+    }
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxNamespaces&quot; /&gt;Namespaces
+
+A namespace wraps a global system resource in an abstraction that makes it appear to the processes within the namespace that they have their own isolated instance of the global resource.
+Changes to the global resource are visible to other processes that are members of the namespace, but are invisible to other processes.
+For more information, see the [namespaces(7)][namespaces.7_2] man page.
+
+Namespaces are specified as an array of entries inside the `namespaces` root field.
+The following parameters can be specified to set up namespaces:
+
+* **`type`** *(string, REQUIRED)* - namespace type. The following namespace types SHOULD be supported:
+    * **`pid`** processes inside the container will only be able to see other processes inside the same container or inside the same pid namespace.
+    * **`network`** the container will have its own network stack.
+    * **`mount`** the container will have an isolated mount table.
+    * **`ipc`** processes inside the container will only be able to communicate to other processes inside the same container via system level IPC.
+    * **`uts`** the container will be able to have its own hostname and domain name.
+    * **`user`** the container will be able to remap user and group IDs from the host to local users and groups within the container.
+    * **`cgroup`** the container will have an isolated view of the cgroup hierarchy.
+    * **`time`** the container will be able to have its own clocks.
+* **`path`** *(string, OPTIONAL)* - namespace file.
+    This value MUST be an absolute path in the [runtime mount namespace](glossary.md#runtime-namespace).
+    The runtime MUST place the container process in the namespace associated with that `path`.
+    The runtime MUST [generate an error](runtime.md#errors) if `path` is not associated with a namespace of type `type`.
+
+    If `path` is not specified, the runtime MUST create a new [container namespace](glossary.md#container-namespace) of type `type`.
+
+If a namespace type is not specified in the `namespaces` array, the container MUST inherit the [runtime namespace](glossary.md#runtime-namespace) of that type.
+If a `namespaces` field contains duplicated namespaces with same `type`, the runtime MUST [generate an error](runtime.md#errors).
+
+### Example
+
+```json
+&quot;namespaces&quot;: [
+    {
+        &quot;type&quot;: &quot;pid&quot;,
+        &quot;path&quot;: &quot;/proc/1234/ns/pid&quot;
+    },
+    {
+        &quot;type&quot;: &quot;network&quot;,
+        &quot;path&quot;: &quot;/var/run/netns/neta&quot;
+    },
+    {
+        &quot;type&quot;: &quot;mount&quot;
+    },
+    {
+        &quot;type&quot;: &quot;ipc&quot;
+    },
+    {
+        &quot;type&quot;: &quot;uts&quot;
+    },
+    {
+        &quot;type&quot;: &quot;user&quot;
+    },
+    {
+        &quot;type&quot;: &quot;cgroup&quot;
+    },
+    {
+        &quot;type&quot;: &quot;time&quot;
+    }
+]
+```</pre></details></section>
+<section id="s4"><h2>4. 用户命名空间映射</h2>
+<p><strong><code>uidMappings</code>：对象数组，可选。</strong> 描述用户命名空间中宿主机 UID 与容器 UID 的映射。</p>
+<p><strong><code>gidMappings</code>：对象数组，可选。</strong> 描述宿主机 GID 与容器 GID 的映射。</p>
+<p>每一项包含：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>containerID</code></td>
+<td><code>uint32</code>，必填</td>
+<td>容器中这段映射的起始 UID 或 GID</td>
+</tr>
+<tr>
+<td><code>hostID</code></td>
+<td><code>uint32</code>，必填</td>
+<td>宿主机中与 <code>containerID</code> 对应的起始 UID 或 GID</td>
+</tr>
+<tr>
+<td><code>size</code></td>
+<td><code>uint32</code>，必填</td>
+<td>连续映射的 ID 数量</td>
+</tr>
+</tbody>
+</table>
+<p>运行时<strong>不应当</strong>通过修改相关文件系统的所有权来实现这种映射。映射条目的数量<strong>可能</strong>受内核限制，详见 <code>user_namespaces(7)</code>。</p>
+<blockquote>
+<p><strong>译注：</strong> 下面原例表示：容器 ID 0 对应宿主机 ID 1000，容器 ID 1 对应 1001，依此类推，共 32000 个。它不是把一个宿主机用户复制成 32000 个用户，也不是把所有文件递归 <code>chown</code>。容器中的 UID 0 不因此等于宿主机上的 UID 0。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;uidMappings&quot;: [
+    {
+        &quot;containerID&quot;: 0,
+        &quot;hostID&quot;: 1000,
+        &quot;size&quot;: 32000
+    }
+],
+&quot;gidMappings&quot;: [
+    {
+        &quot;containerID&quot;: 0,
+        &quot;hostID&quot;: 1000,
+        &quot;size&quot;: 32000
+    }
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxUserNamespaceMappings&quot; /&gt;User namespace mappings
+
+**`uidMappings`** (array of objects, OPTIONAL) describes the user namespace uid mappings from the host to the container.
+**`gidMappings`** (array of objects, OPTIONAL) describes the user namespace gid mappings from the host to the container.
+
+Each entry has the following structure:
+
+* **`containerID`** *(uint32, REQUIRED)* - is the starting uid/gid in the container.
+* **`hostID`** *(uint32, REQUIRED)* - is the starting uid/gid on the host to be mapped to *containerID*.
+* **`size`** *(uint32, REQUIRED)* - is the number of ids to be mapped.
+
+The runtime SHOULD NOT modify the ownership of referenced filesystems to realize the mapping.
+Note that the number of mapping entries MAY be limited by the [kernel][user-namespaces].
+
+### Example
+
+```json
+&quot;uidMappings&quot;: [
+    {
+        &quot;containerID&quot;: 0,
+        &quot;hostID&quot;: 1000,
+        &quot;size&quot;: 32000
+    }
+],
+&quot;gidMappings&quot;: [
+    {
+        &quot;containerID&quot;: 0,
+        &quot;hostID&quot;: 1000,
+        &quot;size&quot;: 32000
+    }
+]
+```</pre></details></section>
+<section id="s5"><h2>5. 时间命名空间偏移</h2>
+<p><strong><code>timeOffsets</code>：对象，可选。</strong> 设置时间命名空间的偏移，详见 <code>time_namespaces(7)</code>。</p>
+<p>对象的键是时钟名称，值是含以下字段的对象：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>secs</code></td>
+<td><code>int64</code>，可选</td>
+<td>容器内该时钟的偏移秒数</td>
+</tr>
+<tr>
+<td><code>nanosecs</code></td>
+<td><code>uint32</code>，可选</td>
+<td>偏移的纳秒部分</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>译注：</strong> 这是调整受时间命名空间支持的时钟视图，不是任意修改宿主机时间或时区。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxTimeOffset&quot; /&gt;Offset for Time Namespace
+
+**`timeOffsets`** (object, OPTIONAL) sets the offset for Time Namespace. For more information
+see the [time_namespaces][time_namespaces.7].
+
+The name of the clock is the entry key.
+Entry values are objects with the following properties:
+
+* **`secs`** *(int64, OPTIONAL)* - is the offset of clock (in seconds) in the container.
+* **`nanosecs`** *(uint32, OPTIONAL)* - is the offset of clock (in nanoseconds) in the container.</pre></details></section>
+<section id="s6"><h2>6. 设备</h2>
+<p><strong><code>linux.devices</code>：对象数组，可选。</strong> 列出容器中<strong>必须</strong>提供的设备。运行时<strong>可以</strong>采用任意合适方式提供，例如 <code>mknod</code>、从运行时挂载命名空间进行绑定挂载，或使用符号链接。</p>
+<p>每项结构：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义与约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td>字符串，必填</td>
+<td>设备类型：<code>c</code>、<code>b</code>、<code>u</code> 或 <code>p</code>，详见 <code>mknod(1)</code></td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>字符串，必填</td>
+<td>容器内完整路径；若该路径已有与要求不符的文件，运行时必须报错。可以位于容器文件系统任意位置，不限于 <code>/dev</code></td>
+</tr>
+<tr>
+<td><code>major</code>、<code>minor</code></td>
+<td><code>int64</code>，除 <code>type=p</code> 外必填</td>
+<td>主设备号、次设备号</td>
+</tr>
+<tr>
+<td><code>fileMode</code></td>
+<td><code>uint32</code>，可选</td>
+<td>文件权限模式，使用十进制数，不是八进制数</td>
+</tr>
+<tr>
+<td><code>uid</code></td>
+<td><code>uint32</code>，可选</td>
+<td>容器命名空间中设备所有者的用户 ID</td>
+</tr>
+<tr>
+<td><code>gid</code></td>
+<td><code>uint32</code>，可选</td>
+<td>容器命名空间中设备所有组的组 ID</td>
+</tr>
+</tbody>
+</table>
+<p>多个设备<strong>不应当</strong>使用相同的 <code>type</code>、<code>major</code>、<code>minor</code> 组合。设备访问还可以通过 cgroups 控制。</p>
+<p>容器<strong>不得</strong>访问既未在 <code>devices</code> 数组显式列出、又不属于默认设备列表的设备节点。原因是基于虚拟机的运行时需要调整设备节点；访问未调整的节点可能产生未定义行为。</p>
+<blockquote>
+<p><strong>译注：</strong> <code>c</code>/<code>u</code> 表示字符设备，<code>b</code> 表示块设备，<code>p</code> 表示 FIFO。例中的 <code>438</code> 是八进制权限 <code>0666</code> 的十进制写法，<code>432</code> 对应 <code>0660</code>。本节决定“提供哪些设备节点”；后面的 <code>linux.resources.devices</code> 决定“允许哪些设备操作”，不要混为一谈。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;devices&quot;: [
+    {
+        &quot;path&quot;: &quot;/dev/fuse&quot;,
+        &quot;type&quot;: &quot;c&quot;,
+        &quot;major&quot;: 10,
+        &quot;minor&quot;: 229,
+        &quot;fileMode&quot;: 438,
+        &quot;uid&quot;: 0,
+        &quot;gid&quot;: 0
+    },
+    {
+        &quot;path&quot;: &quot;/dev/sda&quot;,
+        &quot;type&quot;: &quot;b&quot;,
+        &quot;major&quot;: 8,
+        &quot;minor&quot;: 0,
+        &quot;fileMode&quot;: 432,
+        &quot;uid&quot;: 0,
+        &quot;gid&quot;: 0
+    }
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxDevices&quot; /&gt;Devices
+
+**`devices`** (array of objects, OPTIONAL) lists devices that MUST be available in the container.
+The runtime MAY supply them however it likes (with [`mknod`][mknod.2], by bind mounting from the runtime mount namespace, using symlinks, etc.).
+
+Each entry has the following structure:
+
+* **`type`** *(string, REQUIRED)* - type of device: `c`, `b`, `u` or `p`.
+    More info in [mknod(1)][mknod.1].
+* **`path`** *(string, REQUIRED)* - full path to device inside container.
+    If a [file][] already exists at `path` that does not match the requested device, the runtime MUST generate an error.
+    The path MAY be anywhere in the container filesystem, notably outside of `/dev`.
+* **`major, minor`** *(int64, REQUIRED unless `type` is `p`)* - [major, minor numbers][devices] for the device.
+* **`fileMode`** *(uint32, OPTIONAL)* - file mode for the device. Note it is a decimal (not an octal) number.
+    You can also control access to devices [with cgroups](#configLinuxDeviceAllowedlist).
+* **`uid`** *(uint32, OPTIONAL)* - id of device owner in the [container namespace](glossary.md#container-namespace).
+* **`gid`** *(uint32, OPTIONAL)* - id of device group in the [container namespace](glossary.md#container-namespace).
+
+The same `type`, `major` and `minor` SHOULD NOT be used for multiple devices.
+
+Containers MAY NOT access any device node that is not either explicitly
+referenced in the **`devices`** array or listed as being part of the
+[default devices](#configLinuxDefaultDevices).
+Rationale: runtimes based on virtual machines need to be able to adjust the node
+devices, and accessing device nodes that were not adjusted could have undefined
+behaviour.
+
+
+### Example
+
+```json
+&quot;devices&quot;: [
+    {
+        &quot;path&quot;: &quot;/dev/fuse&quot;,
+        &quot;type&quot;: &quot;c&quot;,
+        &quot;major&quot;: 10,
+        &quot;minor&quot;: 229,
+        &quot;fileMode&quot;: 438,
+        &quot;uid&quot;: 0,
+        &quot;gid&quot;: 0
+    },
+    {
+        &quot;path&quot;: &quot;/dev/sda&quot;,
+        &quot;type&quot;: &quot;b&quot;,
+        &quot;major&quot;: 8,
+        &quot;minor&quot;: 0,
+        &quot;fileMode&quot;: 432,
+        &quot;uid&quot;: 0,
+        &quot;gid&quot;: 0
+    }
+]
+```</pre></details></section>
+<section id="s7"><h2>7. 默认设备</h2>
+<p>除显式配置的设备外，运行时还<strong>必须</strong>提供：</p>
+<ul>
+<li><code>/dev/null</code></li>
+<li><code>/dev/zero</code></li>
+<li><code>/dev/full</code></li>
+<li><code>/dev/random</code></li>
+<li><code>/dev/urandom</code></li>
+<li><code>/dev/tty</code></li>
+<li>若配置启用了 <code>terminal</code>，通过把伪终端 pty 绑定挂载到 <code>/dev/console</code> 来设置该路径。</li>
+<li><code>/dev/ptmx</code>：绑定挂载或符号链接到容器的 <code>/dev/pts/ptmx</code>。</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> <code>/dev/null</code> 丢弃写入的数据；<code>/dev/zero</code> 读出零字节；<code>/dev/full</code> 常用于测试空间不足；<code>/dev/tty</code> 与控制终端有关。规范要求这些基础设备，是为了让常见 Linux 程序正常工作。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxDefaultDevices&quot; /&gt;Default Devices
+
+In addition to any devices configured with this setting, the runtime MUST also supply:
+
+* [`/dev/null`][null.4]
+* [`/dev/zero`][zero.4]
+* [`/dev/full`][full.4]
+* [`/dev/random`][random.4]
+* [`/dev/urandom`][random.4]
+* [`/dev/tty`][tty.4]
+* `/dev/console` is set up if [`terminal`](config.md#process) is enabled in the config by bind mounting the pseudoterminal pty to `/dev/console`.
+* [`/dev/ptmx`][pts.4].
+  A [bind-mount or symlink of the container&#x27;s `/dev/pts/ptmx`][devpts].</pre></details></section>
+<section id="s8"><h2>8. 网络设备</h2>
+<p>Linux 网络设备负责收发数据包。它们不是 <code>/dev</code> 下的设备文件，而由内核中的 <code>net_device</code> 数据结构表示。一个网络设备只能属于一个网络命名空间，其操作方式也不同于普通文件操作。</p>
+<ul>
+<li><strong>物理网络设备</strong>对应网卡等硬件接口，例如 <code>eth0</code>、<code>enp0s3</code>，直接关联物理网络硬件。</li>
+<li><strong>虚拟网络设备</strong>是软件定义的接口，例如回环设备 <code>lo</code>、虚拟以太网对 <code>veth</code>、网桥 <code>br0</code>、VLAN、MACVLAN，由内核创建和管理，不对应物理硬件。</li>
+</ul>
+<p>本节配置只处理：按名称识别已有网络设备，并将其从宿主机网络命名空间移入容器网络命名空间。它不负责设备创建，也不覆盖 IP 地址分配、路由、DNS 等网络配置工作。</p>
+<p><strong><code>netDevices</code>：对象，可选。</strong> 指定容器中<strong>必须</strong>可用的一组网络设备。运行时负责移动它们，具体机制由实现决定。对象的键是原设备名，每个值是一个对象：</p>
+<ul>
+<li><strong><code>name</code>：字符串，可选。</strong> 设备在容器网络命名空间内使用的名称。省略时沿用宿主机名称。</li>
+</ul>
+<p>运行时<strong>必须</strong>检查接口是否可以移入容器命名空间；目标命名空间若已存在指定名称的设备，<strong>必须报错</strong>。</p>
+<p>运行时<strong>必须</strong>保留接口已有属性，包括任意地址族中具有全局作用域 <code>RT_SCOPE_UNIVERSE</code>、标记为永久地址 <code>IFA_F_PERMANENT</code> 的 IP 地址，定义参见 RFC 3549 第 3.3.2 节，以保留预期用于持久对外通信的地址。</p>
+<p>移动完成后，运行时<strong>必须</strong>把设备状态设为 <code>up</code>，使容器可以通过该设备收发数据包。</p>
+<blockquote>
+<p><strong>译注：</strong> 这里是移动已有接口，不是复制网卡。新建 network namespace 也不等于网络已经联网；IP、路由、DNS 等仍需其他组件配置。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxNetworkDevices&quot; /&gt;Network Devices
+
+Linux network devices are entities that send and receive data packets. They are
+not represented as files in the `/dev` directory. Instead, they are represented
+by the [`net_device`][net_device] data structure in the Linux kernel. Network
+devices can belong to only one network namespace and use a set of operations
+distinct from regular file operations. Network devices can be categorized as
+**physical** or **virtual**:
+
+* **Physical network devices** correspond to hardware interfaces, such as
+    Ethernet cards (e.g., `eth0`, `enp0s3`). They are directly associated with
+    physical network hardware.
+* **Virtual network devices** are software-defined interfaces, such as loopback
+    devices (`lo`), virtual Ethernet pairs (`veth`), bridges (`br0`), VLANs, and
+    MACVLANs. They are created and managed by the kernel and do not correspond
+    to physical hardware.
+
+This schema focuses solely on moving existing network devices identified by name
+from the host network namespace into the container network namespace. It does
+not cover the complexities of network device creation or network configuration,
+such as IP address assignment, routing, and DNS setup.
+
+**`netDevices`** (object, OPTIONAL) - A set of network devices that MUST be made
+available in the container. The runtime is responsible for moving these devices;
+the underlying mechanism is implementation-defined.
+
+The name of the network device is the entry key. Entry values are objects with
+the following properties:
+
+* **`name`** *(string, OPTIONAL)* - the name of the network device inside the
+    container namespace. If not specified, the host name is used.
+
+The runtime MUST check if moving the network interface to the container
+namespace is possible. If a network device with the specified name already
+exists in the container namespace, the runtime MUST [generate an error](runtime.md#errors).
+
+The runtime MUST preserve existing network interface attributes, including all
+permanent IP addresses (IFA_F_PERMANENT flag) of any family with global scope
+(RT_SCOPE_UNIVERSE value) as defined in [`RFC 3549 Section 2.3.3.2`][rfc3549].
+This ensures that only addresses intended for persistent, external communication
+are transferred.
+
+The runtime MUST set the network device state to &quot;up&quot; after moving it to the
+network namespace to allow the container to send and receive network traffic
+through that device.</pre></details></section>
+<section id="s9"><h2>9. 命名空间生命周期与容器终止</h2>
+<p>运行时<strong>不得</strong>主动管理容器网络命名空间内部接口的生命周期和配置。网络接口天然属于该命名空间，因此其生命周期由命名空间所有者管理，通常是更高层的容器运行时编排组件，而非容器内直接运行的进程。</p>
+<p>在命名空间删除之前，运行时<strong>不得</strong>尝试把接口移出。这一规定基于：</p>
+<ul>
+<li><strong>命名空间所有权：</strong> 网络接口关联的命名空间不一定由当前运行时直接管理。</li>
+<li><strong>突然终止：</strong> 即使运行时负责管理命名空间，容器进程崩溃或执行完成时，它也不能可靠地参与删除流程。</li>
+</ul>
+<p>网络命名空间释放时，由内核清理：可迁移的物理网络设备移回初始网络命名空间，<code>veth</code>、<code>macvlan</code> 等虚拟设备被销毁。用户若需要自定义清理，可利用命名空间编排器现有功能或 post-stop 钩子。</p>
+<p><strong>物理接口重命名与 systemd：</strong> 若在容器内重命名物理接口，命名空间删除后内核会保留新名字把它移回初始网络命名空间。如果名称冲突，内核会改名为 <code>dev%d</code>。可通过 systemd 的 <code>udevd</code>、<code>networkd</code> 规则获得可预测的名称，详见原文的 Predictable Network Interface Names 链接。</p>
+<blockquote>
+<p><strong>译注：</strong> 原文将命名空间释放简化为“最后一个进程退出”。严格来说，打开的 namespace 文件描述符、绑定挂载等引用也可能保持其存活。实际清理由命名空间真正释放触发。下面原例把宿主机 <code>eth0</code> 移入容器，并命名为 <code>container_eth0</code>。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;netDevices&quot;: {
+    &quot;eth0&quot; : {
+        &quot;name&quot;: &quot;container_eth0&quot;
+    }
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### Namespace Lifecycle and Container Termination
+
+The runtime MUST NOT actively manage the interface&#x27;s lifecycle and configuration
+*within* the container&#x27;s network namespace. This is because network interfaces
+are inherently tied to the network namespace itself, and their lifecycle is
+therefore managed by the owner of the network namespace. Typically, this
+ownership and management are handled by higher-level container runtime
+orchestrators, rather than the processes running directly within the container.
+
+The runtime **MUST NOT** attempt to move the interface out of the namespace
+before deletion. This design decision is based on the following:
+
+* **Namespace Ownership:** Network interfaces are tied to the network namespace,
+    which may not always be directly managed by the runtime.
+* **Abrupt Termination:** Even when the runtime manages the namespace, it cannot
+    reliably participate in its deletion if the container&#x27;s processes terminate
+    abruptly (e.g., due to a crash) or run until completion.
+
+During the network namespace deletion the kernel&#x27;s built-in namespace cleanup
+mechanisms take over, as described in [network_namespaces(7)][net_namespaces.7]:
+&quot;When a network namespace is freed (i.e., when the last process in the namespace
+terminates), its physical network devices are moved back to the initial network
+namespace.&quot; All the network namespace migratable physical network devices are
+moved to the default network namespace, while virtual devices (veth, macvlan,
+...) are destroyed.
+
+If users require custom handling of interface lifecycle during namespace
+deletion, they can utilize existing features within the namespace orchestrator
+or employ post-stop hooks.
+
+**Physical Interface Renaming and Systemd**
+
+When a physical interface is renamed within a container and the container&#x27;s
+network namespace is later deleted, the kernel will move the interface back to
+the root namespace with its renamed name. In case of a name conflict in the root
+namespace, the kernel will rename it to `dev%d`. To ensure predictable interface
+names in the root namespace, users can utilize systemd&#x27;s `udevd` and `networkd`
+rules. Refer to [systemd Predictable Network Interface Names][predictable-network-interfaces-names]
+for more information on configuring predictable names.
+
+### Example
+
+#### Moving a device with a renamed interface inside the container:
+
+```json
+&quot;netDevices&quot;: {
+    &quot;eth0&quot; : {
+        &quot;name&quot;: &quot;container_eth0&quot;
+    }
+}
+```</pre></details></section>
+<section id="s10"><h2>10. 控制组（cgroups）</h2>
+<p>控制组用于限制容器资源用量并控制设备访问。它通过不同控制器管理 CPU、内存、I/O、任务数量（pids）、网络、RDMA 等资源，详见内核 cgroups 文档。</p>
+<p>运行时在 <code>create</code>、<code>start</code>、<code>exec</code> 等特定容器操作中，<strong>可以</strong>检查目标 cgroup 是否适合该操作；检查失败则<strong>必须报错</strong>。例如 cgroup 已被冻结，或者执行 <code>create</code> 时目标 cgroup 不是空的。接受这些配置可能导致用户无法预料的结果，例如操作一个容器却影响另一个容器。</p>
+<blockquote>
+<p><strong>译注：</strong> 本节综合包含不同 cgroup 版本的控制器字段，不能认为所有字段在 v1、v2 上都原样有效。namespace 主要改变资源视图；cgroup 主要限制和统计一组任务的资源使用。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxControlGroups&quot; /&gt;Control groups
+
+Also known as cgroups, they are used to restrict resource usage for a container and handle device access.
+cgroups provide controls (through controllers) to restrict cpu, memory, IO, pids, network and RDMA resources for the container.
+For more information, see the [kernel cgroups documentation][cgroup-v1].
+
+A runtime MAY, during a particular [container operation](runtime.md#operation),
+such as [create](runtime.md#create), [start](runtime.md#start), or
+[exec](runtime.md#exec), check if the container cgroup is fit for purpose,
+and MUST [generate an error](runtime.md#errors) if such a check fails.
+For example, a frozen cgroup or (for [create](runtime.md#create) operation)
+a non-empty cgroup. The reason for this is that accepting such configurations
+could cause container operation outcomes that users may not anticipate or
+understand, such as operation on one container inadvertently affecting other
+containers.</pre></details></section>
+<section id="s11"><h2>11. Cgroup 路径</h2>
+<p><strong><code>cgroupsPath</code>：字符串，可选。</strong> 指定 cgroup 路径，用来控制容器在 cgroup 层级中的位置，或把新进程放入已有容器的 cgroup。</p>
+<p>值<strong>必须</strong>是绝对路径或相对路径：</p>
+<ul>
+<li>以 <code>/</code> 开头的绝对路径：运行时<strong>必须</strong>相对于 cgroup 挂载点解释，而不是相对于普通文件系统根目录。</li>
+<li>不以 <code>/</code> 开头的相对路径：运行时<strong>可以</strong>相对于其自行决定的 cgroup 层级位置解释。</li>
+</ul>
+<p>若指定了值，相同的 <code>cgroupsPath</code> <strong>必须</strong>始终对应同一 cgroup 位置；若省略，运行时<strong>可以</strong>选择默认路径。运行时<strong>可以</strong>认定某些值无效，若如此则<strong>必须报错</strong>。</p>
+<p>实现可以自由命名 cgroup，规范不规定命名方案。基于 cgroup v2 文档中的理由，本规范不支持为每个控制器单独指定不同路径。目标 cgroup 不存在时会创建。</p>
+<p>通过 <code>linux.resources</code> 配置容器 cgroups。只有需要更新限制时才指定 <code>resources</code>；例如在已有容器内启动新进程、不改变限制时，可省略它。</p>
+<p>运行时<strong>可以</strong>将容器进程关联到超出 <code>resources</code> 所必需范围的其他 cgroup 控制器。</p>
+
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxCgroupsPath&quot; /&gt;Cgroups Path
+
+**`cgroupsPath`** (string, OPTIONAL) path to the cgroups.
+It can be used to either control the cgroups hierarchy for containers or to run a new process in an existing container.
+
+The value of `cgroupsPath` MUST be either an absolute path or a relative path.
+
+* In the case of an absolute path (starting with `/`), the runtime MUST take the path to be relative to the cgroups mount point.
+* In the case of a relative path (not starting with `/`), the runtime MAY interpret the path relative to a runtime-determined location in the cgroups hierarchy.
+
+If the value is specified, the runtime MUST consistently attach to the same place in the cgroups hierarchy given the same value of `cgroupsPath`.
+If the value is not specified, the runtime MAY define the default cgroups path.
+Runtimes MAY consider certain `cgroupsPath` values to be invalid, and MUST generate an error if this is the case.
+
+Implementations of the Spec can choose to name cgroups in any manner.
+The Spec does not include naming schema for cgroups.
+The Spec does not support per-controller paths for the reasons discussed in the [cgroupv2 documentation][cgroup-v2].
+The cgroups will be created if they don&#x27;t exist.
+
+You can configure a container&#x27;s cgroups via the `resources` field of the Linux configuration.
+Do not specify `resources` unless limits have to be updated.
+For example, to run a new process in an existing container without updating limits, `resources` need not be specified.
+
+Runtimes MAY attach the container process to additional cgroup controllers beyond those necessary to fulfill the `resources` settings.</pre></details></section>
+<section id="s12"><h2>12. Cgroup 所有权</h2>
+<p>运行时<strong>可以</strong>按下面规则修改（或促使其他组件修改）容器 cgroup 的所有者：目标所有者是容器配置 <code>process.user.uid</code> 映射到宿主机后的 UID，即执行容器进程的用户对应的宿主机身份。</p>
+<p>使用 cgroups v1 时，运行时<strong>不应当</strong>修改容器 cgroup 的所有权，因为 v1 的 cgroup 委派不安全。</p>
+<p>除非同时为容器创建新的 cgroup namespace，否则运行时<strong>不应当</strong>修改 cgroup 所有权。通常对应 <code>linux.namespaces</code> 中存在 <code>type: &quot;cgroup&quot;</code> 且未设置 <code>path</code>。</p>
+<p>在上述条件下，当且仅当 cgroup 文件系统将以读写方式挂载时，运行时<strong>应当</strong>修改所有权。即 <code>mounts</code> 中存在同时满足以下条件的项：</p>
+<ul>
+<li><code>source</code> 为 <code>&quot;cgroup&quot;</code>。</li>
+<li><code>destination</code> 为 <code>&quot;/sys/fs/cgroup&quot;</code>。</li>
+<li><code>options</code> 不包含 <code>&quot;ro&quot;</code>。</li>
+</ul>
+<p>若不存在这种挂载，运行时<strong>不应当</strong>修改所有权。</p>
+<p>修改时，运行时<strong>应当只</strong>修改容器 cgroup 目录以及其中被 <code>/sys/kernel/cgroup/delegate</code> 列出的文件。详见 <code>cgroups(7)</code>。所列文件并不一定全部存在；运行时<strong>不得</strong>因此失败，并<strong>应当</strong>修改实际存在的文件。</p>
+<p>若 <code>/sys/kernel/cgroup/delegate</code> 不存在，运行时<strong>必须</strong>使用下面的备用列表：<code>cgroup.procs</code>、<code>cgroup.subtree_control</code>、<code>cgroup.threads</code>。</p>
+<p>运行时<strong>不应当</strong>修改其他文件的所有权，否则可能让容器提高自己的资源限额或产生其他非预期行为。</p>
+<blockquote>
+<p><strong>译注：</strong> “委派”是允许容器用户管理自己的 cgroup 子层级，不是允许它修改上级为自己设置的配额。下面的原文示例用于展示字段结构，其中软限制大于硬限制；请勿把原例当作通用部署参数。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>cgroup.procs
+cgroup.subtree_control
+cgroup.threads
+</code></pre>
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;cgroupsPath&quot;: &quot;/myRuntime/myContainer&quot;,
+&quot;resources&quot;: {
+    &quot;memory&quot;: {
+    &quot;limit&quot;: 100000,
+    &quot;reservation&quot;: 200000
+    },
+    &quot;devices&quot;: [
+        {
+            &quot;allow&quot;: false,
+            &quot;access&quot;: &quot;rwm&quot;
+        }
+    ]
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### Cgroup ownership
+
+Runtimes MAY, according to the following rules, change (or cause to
+be changed) the owner of the container&#x27;s cgroup to the host uid that
+maps to the value of `process.user.uid` in the [container
+namespace](glossary.md#container-namespace); that is, the user that
+will execute the container process.
+
+Runtimes SHOULD NOT change the ownership of container cgroups when
+cgroups v1 is in use.  Cgroup delegation is not secure in cgroups
+v1.
+
+A runtime SHOULD NOT change the ownership of a container cgroup
+unless it will also create a new cgroup namespace for the container.
+Typically this occurs when the `linux.namespaces` array contains an
+object with `type` equal to `&quot;cgroup&quot;` and `path` unset.
+
+Runtimes SHOULD change the cgroup ownership if and only if the
+cgroup filesystem is to be mounted read/write; that is, when the
+configuration&#x27;s `mounts` array contains an object where:
+
+- The `source` field is equal to `&quot;cgroup&quot;`
+- The `destination` field is equal to `&quot;/sys/fs/cgroup&quot;`
+- The `options` field does not contain the value `&quot;ro&quot;`
+
+If the configuration does not specify such a mount, the runtime
+SHOULD NOT change the cgroup ownership.
+
+A runtime that changes the cgroup ownership SHOULD only change the
+ownership of the container&#x27;s cgroup directory and files within that
+directory that are listed in `/sys/kernel/cgroup/delegate`.  See
+`cgroups(7)` for details about this file.  Note that not all files
+listed in `/sys/kernel/cgroup/delegate` necessarily exist in every
+cgroup.  Runtimes MUST NOT fail in this scenario, and SHOULD change
+the ownership of the listed files that do exist in the cgroup.
+
+If the `/sys/kernel/cgroup/delegate` file does not exist, the
+runtime MUST fall back to using the following list of files:
+
+```
+cgroup.procs
+cgroup.subtree_control
+cgroup.threads
+```
+
+The runtime SHOULD NOT change the ownership of any other files.
+Changing other files may allow the container to elevate its own
+resource limits or perform other unwanted behaviour.
+
+### Example
+
+```json
+&quot;cgroupsPath&quot;: &quot;/myRuntime/myContainer&quot;,
+&quot;resources&quot;: {
+    &quot;memory&quot;: {
+    &quot;limit&quot;: 100000,
+    &quot;reservation&quot;: 200000
+    },
+    &quot;devices&quot;: [
+        {
+            &quot;allow&quot;: false,
+            &quot;access&quot;: &quot;rwm&quot;
+        }
+    ]
+}
+```</pre></details></section>
+<section id="s13"><h2>13. 允许访问的设备列表</h2>
+<p><strong><code>linux.resources.devices</code>：对象数组，可选。</strong> 配置设备访问允许列表。运行时<strong>必须按照列出的顺序</strong>应用规则。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>allow</code></td>
+<td>布尔值，必填</td>
+<td>该项表示允许还是拒绝</td>
+</tr>
+<tr>
+<td><code>type</code></td>
+<td>字符串，可选</td>
+<td><code>a</code> 为全部设备、<code>c</code> 为字符设备、<code>b</code> 为块设备；省略表示全部，即 <code>a</code></td>
+</tr>
+<tr>
+<td><code>major</code>、<code>minor</code></td>
+<td><code>int64</code>，可选</td>
+<td>主、次设备号；省略表示全部，对应文件系统接口中的 <code>*</code></td>
+</tr>
+<tr>
+<td><code>access</code></td>
+<td>字符串，可选</td>
+<td><code>r</code>（读）、<code>w</code>（写）、<code>m</code>（创建设备节点）的组合</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>译注：</strong> 原例先拒绝所有设备的 <code>rwm</code> 操作，再允许字符设备 10:229 的读写、块设备 8:0 的只读。这是访问控制，不负责创建设备节点。前面的 <code>linux.devices</code> 和这里各管一件事。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;devices&quot;: [
+    {
+        &quot;allow&quot;: false,
+        &quot;access&quot;: &quot;rwm&quot;
+    },
+    {
+        &quot;allow&quot;: true,
+        &quot;type&quot;: &quot;c&quot;,
+        &quot;major&quot;: 10,
+        &quot;minor&quot;: 229,
+        &quot;access&quot;: &quot;rw&quot;
+    },
+    {
+        &quot;allow&quot;: true,
+        &quot;type&quot;: &quot;b&quot;,
+        &quot;major&quot;: 8,
+        &quot;minor&quot;: 0,
+        &quot;access&quot;: &quot;r&quot;
+    }
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxDeviceAllowedlist&quot; /&gt;Allowed Device list
+
+**`devices`** (array of objects, OPTIONAL) configures the [allowed device list][cgroup-v1-devices].
+The runtime MUST apply entries in the listed order.
+
+Each entry has the following structure:
+
+* **`allow`** *(boolean, REQUIRED)* - whether the entry is allowed or denied.
+* **`type`** *(string, OPTIONAL)* - type of device: `a` (all), `c` (char), or `b` (block).
+    Unset values mean &quot;all&quot;, mapping to `a`.
+* **`major, minor`** *(int64, OPTIONAL)* - [major, minor numbers][devices] for the device.
+    Unset values mean &quot;all&quot;, mapping to [`*` in the filesystem API][cgroup-v1-devices].
+* **`access`** *(string, OPTIONAL)* - cgroup permissions for device.
+    A composition of `r` (read), `w` (write), and `m` (mknod).
+
+#### Example
+
+```json
+&quot;devices&quot;: [
+    {
+        &quot;allow&quot;: false,
+        &quot;access&quot;: &quot;rwm&quot;
+    },
+    {
+        &quot;allow&quot;: true,
+        &quot;type&quot;: &quot;c&quot;,
+        &quot;major&quot;: 10,
+        &quot;minor&quot;: 229,
+        &quot;access&quot;: &quot;rw&quot;
+    },
+    {
+        &quot;allow&quot;: true,
+        &quot;type&quot;: &quot;b&quot;,
+        &quot;major&quot;: 8,
+        &quot;minor&quot;: 0,
+        &quot;access&quot;: &quot;r&quot;
+    }
+]
+```</pre></details></section>
+<section id="s14"><h2>14. 内存</h2>
+<p><strong><code>memory</code>：对象，可选，位于 <code>linux.resources</code>。</strong> 对应 cgroup 的 memory 子系统，用于设置容器内存用量限制，详见内核 memory 控制器文档。内存限值以字节为单位；<code>-1</code> 表示不限制。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>limit</code></td>
+<td><code>int64</code>，可选</td>
+<td>内存用量上限</td>
+</tr>
+<tr>
+<td><code>reservation</code></td>
+<td><code>int64</code>，可选</td>
+<td>内存软限制</td>
+</tr>
+<tr>
+<td><code>swap</code></td>
+<td><code>int64</code>，可选</td>
+<td><strong>内存加 Swap 的总用量</strong>上限</td>
+</tr>
+<tr>
+<td><code>kernel</code></td>
+<td><code>int64</code>，可选，不推荐</td>
+<td>内核内存硬限制</td>
+</tr>
+<tr>
+<td><code>kernelTCP</code></td>
+<td><code>int64</code>，可选，不推荐</td>
+<td>内核 TCP 缓冲区内存硬限制</td>
+</tr>
+</tbody>
+</table>
+<p>以下字段不直接表示容量限制，但同属 memory 控制器：</p>
+<ul>
+<li><strong><code>swappiness</code>：<code>uint64</code>，可选。</strong> 设置内存扫描的 swappiness 参数，参见 <code>vm.swappiness</code>；范围 0～100，值越高越倾向换出。</li>
+<li><strong><code>disableOOMKiller</code>：布尔值，可选。</strong> 控制是否禁用 OOM killer。默认启用；值为 <code>false</code> 时启用，<code>true</code> 时禁用。原文描述启用时，尝试超出内存限制的任务会由 OOM killer 终止。</li>
+<li><strong><code>useHierarchy</code>：布尔值，可选。</strong> 是否启用层级内存记账。为 <code>true</code> 时，子 cgroup 共享本 cgroup 的内存限制。</li>
+<li><strong><code>checkBeforeUpdate</code>：布尔值，可选。</strong> 设置新限制前检查当前内存用量。为 <code>true</code> 时，运行时<strong>可以</strong>检查新限制是否小于当前用量，若发现小于当前用量则<strong>必须</strong>拒绝。原文指出，v1 内核拒绝低于当前用量的新限制，而 v2 可能触发 OOM killer；本项可用于在 v2 上模拟该 v1 行为。</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> 软限制不是预先分配或保证拿到的内存；OCI 的 <code>swap</code> 也不要直接等同于 v2 文件 <code>memory.swap.max</code>，后者表示 swap 本身。实际内存超限可能先触发回收，再走 OOM 处理，不能把原文简化描述理解为“任何一次越界都立即杀掉该分配者”。字段是否受支持仍取决于内核、cgroup 版本及运行时。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;memory&quot;: {
+    &quot;limit&quot;: 536870912,
+    &quot;reservation&quot;: 536870912,
+    &quot;swap&quot;: 536870912,
+    &quot;kernel&quot;: -1,
+    &quot;kernelTCP&quot;: -1,
+    &quot;swappiness&quot;: 0,
+    &quot;disableOOMKiller&quot;: false
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxMemory&quot; /&gt;Memory
+
+**`memory`** (object, OPTIONAL) represents the cgroup subsystem `memory` and it&#x27;s used to set limits on the container&#x27;s memory usage.
+For more information, see the kernel cgroups documentation about [memory][cgroup-v1-memory].
+
+Values for memory specify the limit in bytes, or `-1` for unlimited memory.
+
+* **`limit`** *(int64, OPTIONAL)* - sets limit of memory usage
+* **`reservation`** *(int64, OPTIONAL)* - sets soft limit of memory usage
+* **`swap`** *(int64, OPTIONAL)* - sets limit of memory+Swap usage
+* **`kernel`** *(int64, OPTIONAL, NOT RECOMMENDED)* - sets hard limit for kernel memory
+* **`kernelTCP`** *(int64, OPTIONAL, NOT RECOMMENDED)* - sets hard limit for kernel TCP buffer memory
+
+The following properties do not specify memory limits, but are covered by the `memory` controller:
+
+* **`swappiness`** *(uint64, OPTIONAL)* - sets swappiness parameter of vmscan (See sysctl&#x27;s vm.swappiness)
+    The values are from 0 to 100. Higher means more swappy.
+* **`disableOOMKiller`** *(bool, OPTIONAL)* - enables or disables the OOM killer.
+    If enabled (`false`), tasks that attempt to consume more memory than they are allowed are immediately killed by the OOM killer.
+    The OOM killer is enabled by default in every cgroup using the `memory` subsystem.
+    To disable it, specify a value of `true`.
+* **`useHierarchy`** *(bool, OPTIONAL)* - enables or disables hierarchical memory accounting.
+    If enabled (`true`), child cgroups will share the memory limits of this cgroup.
+* **`checkBeforeUpdate`** *(bool, OPTIONAL)* - enables container memory usage check before setting a new limit.
+    If enabled (`true`), runtime MAY check if a new memory limit is lower than the current usage, and MUST
+    reject the new limit. Practically, when cgroup v1 is used, the kernel rejects the limit lower than the
+    current usage, and when cgroup v2 is used, an OOM killer is invoked. This setting can be used on
+    cgroup v2 to mimic the cgroup v1 behavior.
+
+#### Example
+
+```json
+&quot;memory&quot;: {
+    &quot;limit&quot;: 536870912,
+    &quot;reservation&quot;: 536870912,
+    &quot;swap&quot;: 536870912,
+    &quot;kernel&quot;: -1,
+    &quot;kernelTCP&quot;: -1,
+    &quot;swappiness&quot;: 0,
+    &quot;disableOOMKiller&quot;: false
+}
+```</pre></details></section>
+<section id="s15"><h2>15. CPU</h2>
+<p><strong><code>cpu</code>：对象，可选，位于 <code>linux.resources</code>。</strong> 对应 cgroup 的 cpu 和 cpusets 子系统，详见内核 cpusets 文档。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>shares</code></td>
+<td><code>uint64</code>，可选</td>
+<td>该组任务可分配 CPU 时间的相对权重</td>
+</tr>
+<tr>
+<td><code>quota</code></td>
+<td><code>int64</code>，可选</td>
+<td>每个 <code>period</code> 中该组所有任务合计允许运行的微秒数；若为有效正值，必须不小于 <code>burst</code>，运行时可以报错</td>
+</tr>
+<tr>
+<td><code>burst</code></td>
+<td><code>uint64</code>，可选</td>
+<td>每个周期内可用于突发执行的累计额外 CPU 时间上限，单位微秒；不得大于正的 <code>quota</code>，运行时可以报错</td>
+</tr>
+<tr>
+<td><code>period</code></td>
+<td><code>uint64</code>，可选</td>
+<td>重新分配 CPU 时间额度的周期，单位微秒，仅用于 CFS 调度器</td>
+</tr>
+<tr>
+<td><code>realtimeRuntime</code></td>
+<td><code>int64</code>，可选</td>
+<td>每个实时周期中该组任务可使用的运行时间，单位微秒</td>
+</tr>
+<tr>
+<td><code>realtimePeriod</code></td>
+<td><code>uint64</code>，可选</td>
+<td>类似 <code>period</code>，但用于实时调度器</td>
+</tr>
+<tr>
+<td><code>cpus</code></td>
+<td>字符串，可选</td>
+<td>可运行的 CPU 列表，逗号分隔、连字符表示范围，例如 <code>0-3,7</code> 表示 0、1、2、3、7</td>
+</tr>
+<tr>
+<td><code>mems</code></td>
+<td>字符串，可选</td>
+<td>可使用的内存节点列表，格式同上</td>
+</tr>
+<tr>
+<td><code>idle</code></td>
+<td><code>int64</code>，可选</td>
+<td>以最低权重配置 cgroup：0 为默认行为，1 为 SCHED_IDLE</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>译注：</strong> <code>shares</code> 是竞争时的相对权重，不是固定百分比。忽略突发等因素时，<code>quota / period</code> 表示可用 CPU 时间约相当于几个核：例如 50000/100000 约为半个核。<code>cpus</code> 则限制能在哪些 CPU 上运行。<code>mems</code> 指 NUMA 内存节点，不是内存容量；<code>idle</code> 也不应与给每个线程设置相同调度策略混为一谈。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;cpu&quot;: {
+    &quot;shares&quot;: 1024,
+    &quot;quota&quot;: 1000000,
+    &quot;burst&quot;: 1000000,
+    &quot;period&quot;: 500000,
+    &quot;realtimeRuntime&quot;: 950000,
+    &quot;realtimePeriod&quot;: 1000000,
+    &quot;cpus&quot;: &quot;2-3&quot;,
+    &quot;mems&quot;: &quot;0-7&quot;,
+    &quot;idle&quot;: 0
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxCPU&quot; /&gt;CPU
+
+**`cpu`** (object, OPTIONAL) represents the cgroup subsystems `cpu` and `cpusets`.
+For more information, see the kernel cgroups documentation about [cpusets][cgroup-v1-cpusets].
+
+The following parameters can be specified to set up the controller:
+
+* **`shares`** *(uint64, OPTIONAL)* - specifies a relative share of CPU time available to the tasks in a cgroup
+* **`quota`** *(int64, OPTIONAL)* - specifies the total amount of time in microseconds for which all tasks in a cgroup can run during one period (as defined by **`period`** below)
+    If specified with any (valid) positive value, it MUST be no smaller than `burst` (runtimes MAY generate an error).
+* **`burst`** *(uint64, OPTIONAL)* - specifies the maximum amount of accumulated time in microseconds for which all tasks in a cgroup can run additionally for burst during one period (as defined by **`period`** below)
+    If specified, this value MUST be no larger than any positive `quota` (runtimes MAY generate an error).
+* **`period`** *(uint64, OPTIONAL)* - specifies a period of time in microseconds for how regularly a cgroup&#x27;s access to CPU resources should be reallocated (CFS scheduler only)
+* **`realtimeRuntime`** *(int64, OPTIONAL)* - specifies a period of time in microseconds for the longest continuous period in which the tasks in a cgroup have access to CPU resources
+* **`realtimePeriod`** *(uint64, OPTIONAL)* - same as **`period`** but applies to realtime scheduler only
+* **`cpus`** *(string, OPTIONAL)* - list of CPUs the container will run on. This is a comma-separated list, with dashes to represent ranges. For example, `0-3,7` represents CPUs 0,1,2,3, and 7.
+* **`mems`** *(string, OPTIONAL)* - list of memory nodes the container will run on. This is a comma-separated list, with dashes to represent ranges. For example, `0-3,7` represents memory nodes 0,1,2,3, and 7.
+* **`idle`** *(int64, OPTIONAL)* - cgroups are configured with minimum weight, 0: default behavior, 1: SCHED_IDLE.
+
+#### Example
+
+```json
+&quot;cpu&quot;: {
+    &quot;shares&quot;: 1024,
+    &quot;quota&quot;: 1000000,
+    &quot;burst&quot;: 1000000,
+    &quot;period&quot;: 500000,
+    &quot;realtimeRuntime&quot;: 950000,
+    &quot;realtimePeriod&quot;: 1000000,
+    &quot;cpus&quot;: &quot;2-3&quot;,
+    &quot;mems&quot;: &quot;0-7&quot;,
+    &quot;idle&quot;: 0
+}
+```</pre></details></section>
+<section id="s16"><h2>16. 块设备 I/O</h2>
+<p><strong><code>blockIO</code>：对象，可选，位于 <code>linux.resources</code>。</strong> 对应 blkio 子系统，配置块 I/O 控制器。参见 cgroup v1 的 blkio 或 v2 的 io 文档。</p>
+<p>原文指出，受内核实现约束，cgroup v1 的 I/O 节流只作用于 Direct I/O；v2 没有这一限制。</p>
+<ul>
+<li><strong><code>weight</code>：<code>uint16</code>，可选。</strong> 整个 cgroup 的默认权重，对所有设备生效，除非被单设备规则覆盖。</li>
+<li><strong><code>leafWeight</code>：<code>uint16</code>，可选。</strong> 类似 <code>weight</code>，用于决定本 cgroup 的任务与其子 cgroup 竞争时的权重。</li>
+<li><strong><code>weightDevice</code>：对象数组，可选。</strong> 为单个设备配置带宽权重；每项包含必填的 <code>major</code>、<code>minor</code>（<code>int64</code>），以及可选的 <code>weight</code>、<code>leafWeight</code>（<code>uint16</code>）。其中 <code>leafWeight</code> 仅用于 CFQ 调度器，表示与子 cgroup 竞争时的设备带宽权重。每项<strong>必须至少</strong>提供 <code>weight</code> 或 <code>leafWeight</code> 之一，也<strong>可以</strong>同时提供。</li>
+<li><strong><code>throttleReadBpsDevice</code>、<code>throttleWriteBpsDevice</code>：对象数组，可选。</strong> 配置设备读／写带宽上限。每项必须包含 <code>major</code>、<code>minor</code>（<code>int64</code>），以及 <code>rate</code>（<code>uint64</code>），单位为字节/秒。</li>
+<li><strong><code>throttleReadIOPSDevice</code>、<code>throttleWriteIOPSDevice</code>：对象数组，可选。</strong> 配置设备读／写操作速率上限。每项必须包含 <code>major</code>、<code>minor</code>（<code>int64</code>）和 <code>rate</code>（<code>uint64</code>），表示设备 I/O 操作速率。</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> Bps 限制每秒传输多少字节，IOPS 限制每秒多少次操作，权重则决定竞争时的相对份额；三者不同。原例的读限制 600 字节/秒非常低，只是演示数值。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;blockIO&quot;: {
+    &quot;weight&quot;: 10,
+    &quot;leafWeight&quot;: 10,
+    &quot;weightDevice&quot;: [
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 0,
+            &quot;weight&quot;: 500,
+            &quot;leafWeight&quot;: 300
+        },
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 16,
+            &quot;weight&quot;: 500
+        }
+    ],
+    &quot;throttleReadBpsDevice&quot;: [
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 0,
+            &quot;rate&quot;: 600
+        }
+    ],
+    &quot;throttleWriteIOPSDevice&quot;: [
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 16,
+            &quot;rate&quot;: 300
+        }
+    ]
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxBlockIO&quot; /&gt;Block IO
+
+**`blockIO`** (object, OPTIONAL) represents the cgroup subsystem `blkio` which implements the block IO controller.
+For more information, see the kernel cgroups documentation about [blkio][cgroup-v1-blkio] of cgroup v1 or [io][cgroup-v2-io] of cgroup v2, .
+
+Note that I/O throttling settings in cgroup v1 apply only to Direct I/O due to kernel implementation constraints, while this limitation does not exist in cgroup v2.
+
+The following parameters can be specified to set up the controller:
+
+* **`weight`** *(uint16, OPTIONAL)* - specifies per-cgroup weight. This is default weight of the group on all devices until and unless overridden by per-device rules.
+* **`leafWeight`** *(uint16, OPTIONAL)* - equivalents of `weight` for the purpose of deciding how much weight tasks in the given cgroup has while competing with the cgroup&#x27;s child cgroups.
+* **`weightDevice`** *(array of objects, OPTIONAL)* - an array of per-device bandwidth weights.
+    Each entry has the following structure:
+    * **`major, minor`** *(int64, REQUIRED)* - major, minor numbers for device.
+        For more information, see the [mknod(1)][mknod.1] man page.
+    * **`weight`** *(uint16, OPTIONAL)* - bandwidth weight for the device.
+    * **`leafWeight`** *(uint16, OPTIONAL)* - bandwidth weight for the device while competing with the cgroup&#x27;s child cgroups, CFQ scheduler only
+
+    You MUST specify at least one of `weight` or `leafWeight` in a given entry, and MAY specify both.
+
+* **`throttleReadBpsDevice`**, **`throttleWriteBpsDevice`** *(array of objects, OPTIONAL)* - an array of per-device bandwidth rate limits.
+    Each entry has the following structure:
+    * **`major, minor`** *(int64, REQUIRED)* - major, minor numbers for device.
+        For more information, see the [mknod(1)][mknod.1] man page.
+    * **`rate`** *(uint64, REQUIRED)* - bandwidth rate limit in bytes per second for the device
+
+* **`throttleReadIOPSDevice`**, **`throttleWriteIOPSDevice`** *(array of objects, OPTIONAL)* - an array of per-device IO rate limits.
+    Each entry has the following structure:
+    * **`major, minor`** *(int64, REQUIRED)* - major, minor numbers for device.
+        For more information, see the [mknod(1)][mknod.1] man page.
+    * **`rate`** *(uint64, REQUIRED)* - IO rate limit for the device
+
+#### Example
+
+```json
+&quot;blockIO&quot;: {
+    &quot;weight&quot;: 10,
+    &quot;leafWeight&quot;: 10,
+    &quot;weightDevice&quot;: [
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 0,
+            &quot;weight&quot;: 500,
+            &quot;leafWeight&quot;: 300
+        },
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 16,
+            &quot;weight&quot;: 500
+        }
+    ],
+    &quot;throttleReadBpsDevice&quot;: [
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 0,
+            &quot;rate&quot;: 600
+        }
+    ],
+    &quot;throttleWriteIOPSDevice&quot;: [
+        {
+            &quot;major&quot;: 8,
+            &quot;minor&quot;: 16,
+            &quot;rate&quot;: 300
+        }
+    ]
+}
+```</pre></details></section>
+<section id="s17"><h2>17. 大页限制</h2>
+<p><strong><code>hugepageLimits</code>：对象数组，可选，位于 <code>linux.resources</code>。</strong> 对应 hugetlb 控制器，用来限制 HugeTLB 的预留量（支持时）或实际使用量（在缺页时记账）。</p>
+<p>默认情况下，若内核支持预留记账，本字段指定大页尺寸和 HugeTLB 预留限制：在预留时，以及访问未预留的 HugeTLB 内存发生缺页时，执行限制检查。若内核不支持，则应回退到缺页记账，在缺页实际使用 HugeTLB 内存时检查限制。</p>
+<p>预留限制优于缺页限制，因为它在预留操作时（例如 <code>mmap</code> 或共享内存分配）就执行检查；已事先成功预留的内存不会因该页资源不足而在稍后导致 SIGBUS。这样应用更容易改用普通内存等替代方案。</p>
+<p>使用缺页记账时，管理员必须准确掌握系统所有任务的 HugeTLB 用量，并保证有足够页面满足全部请求，才可能避免 SIGBUS；对于超额承诺系统，实际上几乎无法避免这种风险。详见内核 HugeTLB 文档。</p>
+<p>每项包含：</p>
+<ul>
+<li><strong><code>pageSize</code>：字符串，必填。</strong> 大页大小，格式为 <code>&lt;size&gt;&lt;unit-prefix&gt;B</code>，例如 <code>64KB</code>、<code>2MB</code>、<code>1GB</code>。必须与对应控制文件中的 <code>&lt;hugepagesize&gt;</code> 匹配。支持预留时，路径为 <code>/sys/fs/cgroup/hugetlb/hugetlb.&lt;hugepagesize&gt;.rsvd.limit_in_bytes</code>；否则为 <code>/sys/fs/cgroup/hugetlb/hugetlb.&lt;hugepagesize&gt;.limit_in_bytes</code>。单位前缀按 1024 进制解析：1KB=1024 字节，1MB=1048576 字节。</li>
+<li><strong><code>limit</code>：<code>uint64</code>，必填。</strong> 对应页大小的 HugeTLB 预留量或用量上限，单位字节。</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> 这里是 HugeTLB 专用大页，不是说所有内存都会自动变成大页。原文 <code>shget</code> 疑为 <code>shmget</code> 的拼写错误；本译文在正文中按“共享内存分配”表达。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;hugepageLimits&quot;: [
+    {
+        &quot;pageSize&quot;: &quot;2MB&quot;,
+        &quot;limit&quot;: 209715200
+    },
+    {
+        &quot;pageSize&quot;: &quot;64KB&quot;,
+        &quot;limit&quot;: 1000000
+    }
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxHugePageLimits&quot; /&gt;Huge page limits
+
+**`hugepageLimits`** (array of objects, OPTIONAL) represents the `hugetlb` controller which allows to limit the HugeTLB reservations (if supported) or usage (page fault).
+By default if supported by the kernel, `hugepageLimits` defines the hugepage sizes and limits for HugeTLB controller
+reservation accounting, which allows to limit the HugeTLB reservations per control group and enforces the controller
+limit at reservation time and at the fault of HugeTLB memory for which no reservation exists.
+Otherwise if not supported by the kernel, this should fallback to the page fault accounting, which allows users to limit
+the HugeTLB usage (page fault) per control group and enforces the limit during page fault.
+
+Note that reservation limits are superior to page fault limits, since reservation limits are enforced at reservation
+time (on mmap or shget), and never causes the application to get SIGBUS signal if the memory was reserved before hand.
+This allows for easier fallback to alternatives such as non-HugeTLB memory for example. In the case of page fault
+accounting, it&#x27;s very hard to avoid processes getting SIGBUS since the sysadmin needs precisely know the HugeTLB usage
+of all the tasks in the system and make sure there is enough pages to satisfy all requests. Avoiding tasks getting
+SIGBUS on overcommited systems is practically impossible with page fault accounting.
+
+For more information, see the kernel cgroups documentation about [HugeTLB][cgroup-v1-hugetlb].
+
+Each entry has the following structure:
+
+* **`pageSize`** *(string, REQUIRED)* - hugepage size.
+    The value has the format `&lt;size&gt;&lt;unit-prefix&gt;B` (64KB, 2MB, 1GB), and must match the `&lt;hugepagesize&gt;` of the
+    corresponding control file found in `/sys/fs/cgroup/hugetlb/hugetlb.&lt;hugepagesize&gt;.rsvd.limit_in_bytes` (if
+    hugetlb_cgroup reservation is supported) or `/sys/fs/cgroup/hugetlb/hugetlb.&lt;hugepagesize&gt;.limit_in_bytes` (if not
+    supported).
+    Values of `&lt;unit-prefix&gt;` are intended to be parsed using base 1024 (&quot;1KB&quot; = 1024, &quot;1MB&quot; = 1048576, etc).
+* **`limit`** *(uint64, REQUIRED)* - limit in bytes of *hugepagesize* HugeTLB reservations (if supported) or usage.
+
+#### Example
+
+```json
+&quot;hugepageLimits&quot;: [
+    {
+        &quot;pageSize&quot;: &quot;2MB&quot;,
+        &quot;limit&quot;: 209715200
+    },
+    {
+        &quot;pageSize&quot;: &quot;64KB&quot;,
+        &quot;limit&quot;: 1000000
+    }
+]
+```</pre></details></section>
+<section id="s18"><h2>18. 网络资源控制</h2>
+<p><strong><code>network</code>：对象，可选，位于 <code>linux.resources</code>。</strong> 对应 cgroup 的 <code>net_cls</code> 和 <code>net_prio</code> 子系统，详见对应内核文档。</p>
+<ul>
+<li><strong><code>classID</code>：<code>uint32</code>，可选。</strong> 给此 cgroup 的网络数据包标记的网络类别标识。</li>
+<li><strong><code>priorities</code>：对象数组，可选。</strong> 指定来自此组进程、经不同接口发出系统的流量优先级。每项包含：
+<ul>
+<li><strong><code>name</code>：字符串，必填。</strong> 运行时网络命名空间中的接口名。</li>
+<li><strong><code>priority</code>：<code>uint32</code>，必填。</strong> 对该接口应用的优先级。</li>
+</ul>
+</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> 这里既不是前面的 <code>netDevices</code>（移动网卡），也不是 <code>namespaces</code> 中的 <code>network</code>（隔离网络栈）。<code>net_cls</code>、<code>net_prio</code> 是 v1 控制器；<code>classID</code> 本身不是带宽数值。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;network&quot;: {
+    &quot;classID&quot;: 1048577,
+    &quot;priorities&quot;: [
+        {
+            &quot;name&quot;: &quot;eth0&quot;,
+            &quot;priority&quot;: 500
+        },
+        {
+            &quot;name&quot;: &quot;eth1&quot;,
+            &quot;priority&quot;: 1000
+        }
+    ]
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxNetwork&quot; /&gt;Network
+
+**`network`** (object, OPTIONAL) represents the cgroup subsystems `net_cls` and `net_prio`.
+For more information, see the kernel cgroups documentations about [net\_cls cgroup][cgroup-v1-net-cls] and [net\_prio cgroup][cgroup-v1-net-prio].
+
+The following parameters can be specified to set up the controller:
+
+* **`classID`** *(uint32, OPTIONAL)* - is the network class identifier the cgroup&#x27;s network packets will be tagged with
+* **`priorities`** *(array of objects, OPTIONAL)* - specifies a list of objects of the priorities assigned to traffic originating from processes in the group and egressing the system on various interfaces.
+    The following parameters can be specified per-priority:
+    * **`name`** *(string, REQUIRED)* - interface name in [runtime network namespace](glossary.md#runtime-namespace)
+    * **`priority`** *(uint32, REQUIRED)* - priority applied to the interface
+
+#### Example
+
+```json
+&quot;network&quot;: {
+    &quot;classID&quot;: 1048577,
+    &quot;priorities&quot;: [
+        {
+            &quot;name&quot;: &quot;eth0&quot;,
+            &quot;priority&quot;: 500
+        },
+        {
+            &quot;name&quot;: &quot;eth1&quot;,
+            &quot;priority&quot;: 1000
+        }
+    ]
+}
+```</pre></details></section>
+<section id="s19"><h2>19. 任务数量（PIDs）</h2>
+<p><strong><code>pids</code>：对象，可选，位于 <code>linux.resources</code>。</strong> 对应 pids 控制器，详见内核 pids 文档。</p>
+<ul>
+<li><strong><code>limit</code>：<code>int64</code>，可选。</strong> cgroup 内允许的最大任务数。<code>-1</code> 表示不限制，对应 <code>max</code>。</li>
+</ul>
+<p>从内核角度，<code>0</code> 也是 pids 控制器合法的限制值。即使表面看起来没有意义，运行时仍<strong>应当</strong>将其视为合法值。</p>
+<blockquote>
+<p><strong>译注：</strong> 内核 task 计数也包含线程，不只是你看到的独立程序数量。<code>0</code> 不表示“不限制”，也不是要求立刻杀掉所有已有任务；它会影响新任务的创建。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;pids&quot;: {
+    &quot;limit&quot;: 32771
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxPIDS&quot; /&gt;PIDs
+
+**`pids`** (object, OPTIONAL) represents the cgroup subsystem `pids`.
+For more information, see the kernel cgroups documentation about [pids][cgroup-v1-pids].
+
+The following parameters can be specified to set up the controller:
+
+* **`limit`** *(int64, OPTIONAL)* - specifies the maximum number of tasks in the cgroup, with `-1` indicating no limit (`max`).
+
+&gt; Note: Even though it may superficially seem redundant, `0` is a valid limit value for the `pids` cgroup controller from the kernel&#x27;s perspective and SHOULD be treated as such by runtimes.
+
+#### Example
+
+```json
+&quot;pids&quot;: {
+    &quot;limit&quot;: 32771
+}
+```</pre></details></section>
+<section id="s20"><h2>20. RDMA</h2>
+<p><strong><code>rdma</code>：对象，可选，位于 <code>linux.resources</code>。</strong> 对应 rdma 子系统，详见内核 RDMA 控制器文档。</p>
+<p>键是要限制的设备名，值是含以下字段的对象：</p>
+<ul>
+<li><strong><code>hcaHandles</code>：<code>uint32</code>，可选。</strong> cgroup 中允许的最大 <code>hca_handles</code> 数量。</li>
+<li><strong><code>hcaObjects</code>：<code>uint32</code>，可选。</strong> cgroup 中允许的最大 <code>hca_objects</code> 数量。</li>
+</ul>
+<p>每项<strong>必须至少</strong>指定其中一个字段，也<strong>可以</strong>同时指定。</p>
+<blockquote>
+<p><strong>译注：</strong> RDMA 是远程直接内存访问；HCA 指主机通道适配器。这里限制相关硬件资源的句柄和对象，不是普通 TCP 连接数。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;rdma&quot;: {
+    &quot;mlx5_1&quot;: {
+        &quot;hcaHandles&quot;: 3,
+        &quot;hcaObjects&quot;: 10000
+    },
+    &quot;mlx4_0&quot;: {
+        &quot;hcaObjects&quot;: 1000
+    },
+    &quot;rxe3&quot;: {
+        &quot;hcaObjects&quot;: 10000
+    }
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;configLinuxRDMA&quot; /&gt;RDMA
+
+**`rdma`** (object, OPTIONAL) represents the cgroup subsystem `rdma`.
+For more information, see the kernel cgroups documentation about [rdma][cgroup-v1-rdma].
+
+The name of the device to limit is the entry key.
+Entry values are objects with the following properties:
+
+* **`hcaHandles`** *(uint32, OPTIONAL)* - specifies the maximum number of hca_handles in the cgroup
+* **`hcaObjects`** *(uint32, OPTIONAL)* - specifies the maximum number of hca_objects in the cgroup
+
+You MUST specify at least one of the `hcaHandles` or `hcaObjects` in a given entry, and MAY specify both.
+
+#### Example
+
+```json
+&quot;rdma&quot;: {
+    &quot;mlx5_1&quot;: {
+        &quot;hcaHandles&quot;: 3,
+        &quot;hcaObjects&quot;: 10000
+    },
+    &quot;mlx4_0&quot;: {
+        &quot;hcaObjects&quot;: 1000
+    },
+    &quot;rxe3&quot;: {
+        &quot;hcaObjects&quot;: 10000
+    }
+}
+```</pre></details></section>
+<section id="s21"><h2>21. 统一层级（Unified）</h2>
+<p><strong><code>unified</code>：对象，可选。</strong> 允许设置、修改容器的 cgroup v2 参数。映射中的每个键都对应统一层级中的一个控制文件。</p>
+<p>OCI 运行时<strong>必须</strong>确保目标 cgroup 所需控制器已经启用。即使运行时不认识某项配置，也<strong>必须</strong>将它写入相应文件；如果引用的控制器不存在或无法启用，运行时<strong>必须报错</strong>。</p>
+<p>如果 v2 层级启用了某个控制器，但用户提供的是对应 v1 控制器格式的配置，运行时<strong>可以</strong>尝试转换；无法转换时<strong>必须报错</strong>。</p>
+<blockquote>
+<p><strong>译注：</strong> 本节虽然在原文中是二级标题，实际配置位置仍是 <code>linux.resources.unified</code>。它相当于把字符串直接写到 cgroup v2 控制文件。例如原例 <code>io.max</code> 为两台设备各设置读带宽和写 IOPS 上限；JSON 中的 <code>\n</code> 表示字符串内部换行。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;unified&quot;: {
+    &quot;io.max&quot;: &quot;259:0 rbps=2097152 wiops=120\n253:0 rbps=2097152 wiops=120&quot;,
+    &quot;hugetlb.1GB.max&quot;: &quot;1073741824&quot;
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxUnified&quot; /&gt;Unified
+
+**`unified`** (object, OPTIONAL) allows cgroup v2 parameters to be to be set and modified for the container.
+
+Each key in the map refers to a file in the cgroup unified hierarchy.
+
+The OCI runtime MUST ensure that the needed cgroup controllers are enabled for the cgroup.
+
+Configuration unknown to the runtime MUST still be written to the relevant file.
+
+The runtime MUST generate an error when the configuration refers to a cgroup controller that is not present or that cannot be enabled.
+
+### Example
+
+```json
+&quot;unified&quot;: {
+    &quot;io.max&quot;: &quot;259:0 rbps=2097152 wiops=120\n253:0 rbps=2097152 wiops=120&quot;,
+    &quot;hugetlb.1GB.max&quot;: &quot;1073741824&quot;
+}
+```
+
+If a controller is enabled on the cgroup v2 hierarchy but the configuration is provided for the cgroup v1 equivalent controller, the runtime MAY attempt a conversion.
+
+If the conversion is not possible the runtime MUST generate an error.</pre></details></section>
+<section id="s22"><h2>22. Intel 资源管理技术（IntelRdt）</h2>
+<p><strong><code>intelRdt</code>：对象，可选，位于 <code>linux</code>。</strong> 表示 Intel Resource Director Technology（资源管理技术）。</p>
+<p>若设置，运行时<strong>必须</strong>将容器进程 PID 写入已挂载 <code>resctrl</code> 伪文件系统中适当子目录的 <code>tasks</code> 文件；子目录由 <code>closID</code> 指定。如果运行时挂载命名空间中没有已挂载的 <code>resctrl</code>，<strong>必须报错</strong>。若未设置 <code>intelRdt</code>，运行时<strong>不得</strong>操作任何 <code>resctrl</code> 伪文件系统。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>closID</code></td>
+<td>字符串，可选</td>
+<td>RDT 服务类别 CLOS 的标识；特殊值 <code>/</code> 要求将容器放入默认 CLOS，即 resctrl 根目录</td>
+</tr>
+<tr>
+<td><code>l3CacheSchema</code></td>
+<td>字符串，可选</td>
+<td>L3 缓存 ID 与容量位掩码 CBM 的配置；应以 <code>L3:</code> 开头且不应包含换行</td>
+</tr>
+<tr>
+<td><code>memBwSchema</code></td>
+<td>字符串，可选</td>
+<td>各 L3 缓存 ID 对应的内存带宽配置；必须以 <code>MB:</code> 开头且不得含换行</td>
+</tr>
+<tr>
+<td><code>schemata</code></td>
+<td>字符串数组，可选</td>
+<td>写入 resctrlfs 中 <code>schemata</code> 文件的配置；一个元素表示一行，元素值不得包含换行</td>
+</tr>
+<tr>
+<td><code>enableMonitoring</code></td>
+<td>布尔值，可选</td>
+<td>启用容器 resctrl 监控</td>
+</tr>
+</tbody>
+</table>
+<p>参数<strong>必须</strong>按以下规则处理：</p>
+<ol>
+<li><code>l3CacheSchema</code> 和 <code>memBwSchema</code> 都设置时，两者必须写入相应子目录的 <code>schemata</code> 文件，先写前者，再写后者。只设置一个时，必须写入所设置的值。</li>
+<li>设置 <code>schemata</code> 时，必须将其内容写入同一文件；若同时设置了前两项，<code>schemata</code> 必须最后写入。</li>
+<li>三项都未设置时，不得写任何 <code>resctrl</code> 下的 <code>schemata</code> 文件。</li>
+<li>未设置 <code>closID</code> 时，必须使用 <code>start</code> 操作的容器 ID，并创建 <code>&lt;container-id&gt;</code> 目录。</li>
+<li>设置了 <code>closID</code>，且三项配置至少有一项设置时：目录不存在必须创建；目录已存在则必须比较 <code>l3CacheSchema</code> 和／或 <code>memBwSchema</code> 与已有 <code>schemata</code> 内容，不一致必须报错。</li>
+<li>设置了 <code>closID</code>，但三项配置均未设置时：必须检查预配置的同名目录；存在则将容器加入该 CLOS，不存在必须报错。</li>
+<li>未指定 <code>closID</code> 且子目录由运行时创建时，删除容器必须删除该子目录。</li>
+<li>指定了 <code>closID</code> 或子目录并非由该运行时创建时，删除容器不得删除该子目录。</li>
+<li>启用 <code>enableMonitoring</code> 时，必须为容器创建独立 MON 组，以容器 ID 命名，路径是对应 CTRL_MON 组（<code>closID</code> 或容器 ID）下的 <code>mon_groups/&lt;container-id&gt;/</code>。删除容器后必须删除该 MON 组；创建失败（例如达到 MON 组数量上限）必须报错。</li>
+</ol>
+<p><strong>原文版本说明：</strong> runtime-spec v1.1.0～v1.2.1 的 <code>enableCMT</code>、<code>enableMBM</code> 在 v1.3.0 被统一的 <code>enableMonitoring</code> 替代。旧字段语义模糊，没有已知实现；硬件也不支持逐项选择性启用监控功能，旧设计还增加了扩展新监控功能的复杂度，却无明确收益。</p>
+<p><strong>原文例子说明：</strong> 假设双插槽机器有两个 L3 缓存（默认 CBM 为 0x7ff，即 11 位）、八个 L2 缓存（默认 CBM 为 0xFF，即 8 位），最小内存带宽为 10%，粒度为 10%。例中任务可使用插槽 0 的 L3 高 7/11 部分、插槽 1 的 L3 低 5/11 部分；插槽 0 的 L2 低 4/8 部分（未展示插槽 1）；内存带宽最多为插槽 0 的 20%、插槽 1 的 70%。</p>
+<blockquote>
+<p><strong>译注：</strong> 这是缓存与内存带宽的硬件资源管理，不是 <code>memory.limit</code> 的内存容量限制。上面的“已有目录比较规则”按原文保留；原文该句只明确列出 <code>l3CacheSchema</code>／<code>memBwSchema</code>，不要据此自行补出对通用 <code>schemata</code> 的额外规范要求。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;linux&quot;: {
+    &quot;intelRdt&quot;: {
+        &quot;closID&quot;: &quot;guaranteed_group&quot;,
+        &quot;schemata&quot;: [
+            &quot;L3:0=7f0;1=1f&quot;,
+            &quot;L2:0=f;1=f;2=f;3=f&quot;,
+            &quot;MB:0=20;1=70&quot;
+        ]
+    }
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxIntelRdt&quot; /&gt;IntelRdt
+
+**`intelRdt`** (object, OPTIONAL) represents the [Intel Resource Director Technology][intel-rdt-cat-kernel-interface].
+If `intelRdt` is set, the runtime MUST write the container process ID to the `tasks` file in a proper sub-directory in a mounted `resctrl` pseudo-filesystem. That sub-directory name is specified by `closID` parameter.
+If no mounted `resctrl` pseudo-filesystem is available in the [runtime mount namespace](glossary.md#runtime-namespace), the runtime MUST [generate an error](runtime.md#errors).
+
+If `intelRdt` is not set, the runtime MUST NOT manipulate any `resctrl` pseudo-filesystems.
+
+The following parameters can be specified for the container:
+
+* **`closID`** *(string, OPTIONAL)* - specifies the identity for RDT Class of Service (CLOS).
+  As a special case, value `/` means that the container MUST be assigned to the default CLOS (the
+  root of the resctrl filesystem).
+
+* **`l3CacheSchema`** *(string, OPTIONAL)* - specifies the schema for L3 cache id and capacity bitmask (CBM).
+    The value SHOULD start with `L3:` and SHOULD NOT contain newlines.
+* **`memBwSchema`** *(string, OPTIONAL)* - specifies the schema of memory bandwidth per L3 cache id.
+    The value MUST start with `MB:` and MUST NOT contain newlines.
+* **`schemata`** *(array of strings, OPTIONAL)* - specifies the schemata to be written to the `schemata` file in resctrlfs. Each element represents one line in the `schemata` file. The value MUST NOT contain newlines.
+* **`enableMonitoring`** *(boolean, OPTIONAL)* - enables resctrl monitoring for the container.
+
+The following rules on parameters MUST be applied:
+
+* If both `l3CacheSchema` and `memBwSchema` are set, runtimes MUST write the values to the `schemata` file in that sub-directory discussed in `closID`. The runtimes MUST write `l3CacheSchema` first and `memBwSchema` last.
+
+* If either `l3CacheSchema` or `memBwSchema` is set, runtimes MUST write the value to the `schemata` file in the that sub-directory discussed in `closID`.
+
+* If `schemata` field is set, runtimes MUST write the value to the `schemata` file in the that sub-directory discussed in `closID`. If also `l3CacheSchema` or `memBwSchema` is set the value of `schemata` field must be written last, after the values from `l3CacheSchema` and `memBwSchema` has been written.
+
+* If none of `l3CacheSchema`, `memBwSchema` or `schemata` is set, runtimes MUST NOT write to `schemata` files in any `resctrl` pseudo-filesystems.
+
+* If `closID` is not set, runtimes MUST use the container ID from [`start`](runtime.md#start) and create the `&lt;container-id&gt;` directory.
+
+* If `closID` is set, `l3CacheSchema` and/or `memBwSchema` and/or `schemata` is set
+  * if `closID` directory in a mounted `resctrl` pseudo-filesystem doesn&#x27;t exist, the runtimes MUST create it.
+  * if `closID` directory in a mounted `resctrl` pseudo-filesystem exists, runtimes MUST compare `l3CacheSchema` and/or `memBwSchema` value with `schemata` file, and [generate an error](runtime.md#errors) if doesn&#x27;t match.
+
+* If `closID` is set, and none of `l3CacheSchema`, `memBwSchema` or `schemata` are set, runtime MUST check if corresponding pre-configured directory `closID` is present in mounted `resctrl`. If such pre-configured directory `closID` exists, runtime MUST assign container to this `closID` and [generate an error](runtime.md#errors) if directory does not exist.
+
+* If `closID` is not set and the runtime has created the sub-directory, the runtime MUST remove the sub-directory when the container is deleted.
+
+* If `closID` is set or the runtime has not created the sub-directory, the runtime MUST NOT remove the sub-directory when the container is deleted.
+
+* If `enableMonitoring` is set, the runtime MUST create a dedicated MON group
+  for the container. The runtime MUST use the container ID from
+  [`start`](runtime.md#start) as the name of the MON group, i.e. create
+  `mon_groups/&lt;container-id&gt;/` subdirectory under the top-level CTRL_MON group
+  (named after `closID` or `&lt;container-id&gt;`, see above). The runtime MUST
+  delete the MON group after the container is deleted. If creation of the MON
+  group fails (e.g. the maximum number of MON groups is reached) the runtime MUST
+  return an error.
+
+&gt; **NOTE:** The `enableCMT` and `enableMBM` parameters, available in runtime-spec versions v1.1.0 through v1.2.1, were
+&gt; replaced with a unified `enableMonitoring` parameter in v1.3.0. Their semantics were loosely defined and there were
+&gt; no known implementations. More critically, these parameters were problematic as hardware does not support selective
+&gt; enabling of individual monitoring features. This scheme also made it unnecessarily complex to add support for new
+&gt; monitoring features, without providing any recognized benefits.
+
+### Example
+
+Consider a two-socket machine with:
+
+- two L3 caches where the default CBM is 0x7ff (11 bits)
+- eight L2 caches where the default CBM is 0xFF (8 bits)
+- minimum memory bandwidth of 10% with a memory bandwidth granularity of 10%
+
+Tasks inside the container:
+
+- have access to the &quot;upper&quot; 7/11 of L3 cache on socket 0 and the &quot;lower&quot; 5/11 L3 cache on socket 1
+- have access to the &quot;lower&quot; 4/8 of L2 cache on socket 0 (socket 1 is left out from this example)
+- may use a maximum memory bandwidth of 20% on socket 0 and 70% on socket 1.
+
+```json
+&quot;linux&quot;: {
+    &quot;intelRdt&quot;: {
+        &quot;closID&quot;: &quot;guaranteed_group&quot;,
+        &quot;schemata&quot;: [
+            &quot;L3:0=7f0;1=1f&quot;,
+            &quot;L2:0=f;1=f;2=f;3=f&quot;,
+            &quot;MB:0=20;1=70&quot;
+        ]
+    }
+}
+```</pre></details></section>
+<section id="s23"><h2>23. 内存分配策略</h2>
+<p><strong><code>memoryPolicy</code>：对象，可选。</strong> 为容器设置 NUMA 内存策略，详见 <code>set_mempolicy(2)</code>。</p>
+<ul>
+<li><strong><code>mode</code>：字符串，必填。</strong> 可用值：<code>MPOL_DEFAULT</code>、<code>MPOL_BIND</code>、<code>MPOL_INTERLEAVE</code>、<code>MPOL_WEIGHTED_INTERLEAVE</code>、<code>MPOL_PREFERRED</code>、<code>MPOL_PREFERRED_MANY</code>、<code>MPOL_LOCAL</code>。</li>
+<li><strong><code>nodes</code>：字符串，可选。</strong> 用于构造传给 <code>set_mempolicy(2)</code> 的 nodemask 的内存节点列表。用逗号分隔、连字符表示范围，例如 <code>0-3,7</code> 表示 0、1、2、3、7。部分模式要求不提供节点，例如 <code>MPOL_DEFAULT</code>、<code>MPOL_LOCAL</code>；其他模式要求至少一个节点，例如 <code>MPOL_BIND</code>、<code>MPOL_INTERLEAVE</code>。具体见手册。</li>
+<li><strong><code>flags</code>：字符串数组，可选。</strong> 传给 <code>set_mempolicy(2)</code> 的标志，可用值为 <code>MPOL_F_NUMA_BALANCING</code>、<code>MPOL_F_RELATIVE_NODES</code>、<code>MPOL_F_STATIC_NODES</code>。</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> NUMA 机器的不同 CPU 与不同内存节点之间访问成本不同，本项决定内存如何选节点分配，不是限制分配多少字节。原文示例在 <code>nodes</code> 后缺逗号、<code>flags</code> 后多了尾逗号。先给出仅修正逗号的版本，再保留原例供对照。</p>
+</blockquote>
+<p>修正后的示例：</p>
+<pre><code class="language-json">{&quot;linux&quot;:{&quot;memoryPolicy&quot;:{&quot;mode&quot;:&quot;MPOL_INTERLEAVE&quot;,&quot;nodes&quot;:&quot;2-3&quot;,&quot;flags&quot;:[&quot;MPOL_F_STATIC_NODES&quot;]}}}
+</code></pre>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;linux&quot;: {
+    &quot;memoryPolicy&quot;: {
+        &quot;mode&quot;: &quot;MPOL_INTERLEAVE&quot;,
+        &quot;nodes&quot;: &quot;2-3&quot;
+        &quot;flags&quot;: [&quot;MPOL_F_STATIC_NODES&quot;],
+    }
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxMemoryPolicy&quot; /&gt;Memory policy
+
+**`memoryPolicy`** (object, OPTIONAL) sets the NUMA memory policy for the container.
+For more information see the [set_mempolicy(2)][set_mempolicy.2] man page.
+
+* **`mode`** *(string, REQUIRED)* -
+
+    A valid list of constants is shown below.
+
+    * `MPOL_DEFAULT`
+    * `MPOL_BIND`
+    * `MPOL_INTERLEAVE`
+    * `MPOL_WEIGHTED_INTERLEAVE`
+    * `MPOL_PREFERRED`
+    * `MPOL_PREFERRED_MANY`
+    * `MPOL_LOCAL`
+
+* **`nodes`** *(string, OPTIONAL)* - list of memory nodes from which nodemask is constructed to set_mempolicy(2). This is a comma-separated list, with dashes to represent ranges. For example, `0-3,7` represents memory nodes 0,1,2,3, and 7. Some modes require that there are no nodes, e.g. `MPOL_DEFAULT` and `MPOL_LOCAL`. Others that there is at least one node, e.g. `MPOL_BIND` and `MPOL_INTERLEAVE`. See set_mempolicy(2) for details.
+
+* **`flags`** *(array of strings, OPTIONAL)* - list of flags to use with set_mempolicy(2).
+
+    A valid list of constants is shown below.
+
+    * `MPOL_F_NUMA_BALANCING`
+    * `MPOL_F_RELATIVE_NODES`
+    * `MPOL_F_STATIC_NODES`
+
+### Example
+
+```json
+&quot;linux&quot;: {
+    &quot;memoryPolicy&quot;: {
+        &quot;mode&quot;: &quot;MPOL_INTERLEAVE&quot;,
+        &quot;nodes&quot;: &quot;2-3&quot;
+        &quot;flags&quot;: [&quot;MPOL_F_STATIC_NODES&quot;],
+    }
+}
+```</pre></details></section>
+<section id="s24"><h2>24. 内核参数（Sysctl）</h2>
+<p><strong><code>sysctl</code>：对象，可选。</strong> 允许在运行时为容器修改内核参数，详见 <code>sysctl(8)</code>。</p>
+<blockquote>
+<p><strong>译注：</strong> 对象的键是参数名，值是字符串。原例 <code>net.ipv4.ip_forward = &quot;1&quot;</code> 开启 IPv4 转发，<code>net.core.somaxconn = &quot;256&quot;</code> 设置监听连接积压队列相关上限。并非所有内核参数都按 namespace 隔离，不能认为任意 sysctl 修改都只影响容器。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;sysctl&quot;: {
+    &quot;net.ipv4.ip_forward&quot;: &quot;1&quot;,
+    &quot;net.core.somaxconn&quot;: &quot;256&quot;
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxSysctl&quot; /&gt;Sysctl
+
+**`sysctl`** (object, OPTIONAL) allows kernel parameters to be modified at runtime for the container.
+For more information, see the [sysctl(8)][sysctl.8] man page.
+
+### Example
+
+```json
+&quot;sysctl&quot;: {
+    &quot;net.ipv4.ip_forward&quot;: &quot;1&quot;,
+    &quot;net.core.somaxconn&quot;: &quot;256&quot;
+}
+```</pre></details></section>
+<section id="s25"><h2>25. 系统调用过滤（Seccomp）</h2>
+<p>Seccomp 是 Linux 内核提供的应用沙箱机制。可以为匹配的系统调用指定处理动作，还可以根据系统调用参数的值进行匹配，详见内核 Seccomp 文档。</p>
+<p>动作、架构、比较运算符使用字符串，名称与 libseccomp 的 <code>seccomp.h</code> 定义一致，运行时将其转换为相应值。</p>
+<p><strong><code>seccomp</code>：对象，可选。</strong> 配置字段如下：</p>
+<ul>
+<li><strong><code>defaultAction</code>：字符串，必填。</strong> 默认动作，允许值与 <code>syscalls[].action</code> 相同。</li>
+<li><strong><code>defaultErrnoRet</code>：<code>uint</code>，可选。</strong> 返回的 errno 代码。<code>SCMP_ACT_ERRNO</code>、<code>SCMP_ACT_TRACE</code> 等动作允许指定该值；若对不支持 errno 的动作设置此项，运行时必须输出错误并失败。默认 <code>EPERM</code>。</li>
+<li><strong><code>architectures</code>：字符串数组，可选。</strong> 系统调用架构。原文按 libseccomp v2.6.0 列出以下常量：</li>
+</ul>
+<pre><code class="language-text">SCMP_ARCH_X86          SCMP_ARCH_X86_64       SCMP_ARCH_X32
+SCMP_ARCH_ARM          SCMP_ARCH_AARCH64
+SCMP_ARCH_MIPS         SCMP_ARCH_MIPS64       SCMP_ARCH_MIPS64N32
+SCMP_ARCH_MIPSEL       SCMP_ARCH_MIPSEL64     SCMP_ARCH_MIPSEL64N32
+SCMP_ARCH_PPC          SCMP_ARCH_PPC64        SCMP_ARCH_PPC64LE
+SCMP_ARCH_S390         SCMP_ARCH_S390X
+SCMP_ARCH_PARISC       SCMP_ARCH_PARISC64
+SCMP_ARCH_RISCV64      SCMP_ARCH_LOONGARCH64  SCMP_ARCH_M68K
+SCMP_ARCH_SH           SCMP_ARCH_SHEB
+</code></pre>
+<ul>
+<li><strong><code>flags</code>：字符串数组，可选。</strong> 传给 <code>seccomp(2)</code> 的标志，可用值：<code>SECCOMP_FILTER_FLAG_TSYNC</code>、<code>SECCOMP_FILTER_FLAG_LOG</code>、<code>SECCOMP_FILTER_FLAG_SPEC_ALLOW</code>、<code>SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV</code>。</li>
+<li><strong><code>listenerPath</code>：字符串，可选。</strong> 使用 <code>SCMP_ACT_NOTIFY</code> 时，运行时通过此 UNIX 域套接字路径发送“容器进程状态”数据。套接字必须使用 <code>AF_UNIX</code> 域、<code>SOCK_STREAM</code> 类型；每个连接必须恰好发送一个状态，不能复用连接，发送后必须关闭。发送失败必须报错。不使用 <code>SCMP_ACT_NOTIFY</code> 时忽略此字段。运行时通过 <code>SCM_RIGHTS</code> 发送文件描述符，并在状态的 <code>fds</code> 数组中记录其名称：必需名称 <strong><code>seccompFd</code></strong>（字符串）对应 seccomp 系统调用返回的文件描述符。</li>
+<li><strong><code>listenerMetadata</code>：字符串，可选。</strong> 传给 seccomp agent 的不透明数据，放在容器进程状态的 <code>metadata</code> 字段。未设置 <code>listenerPath</code> 时不得设置此字段。</li>
+<li><strong><code>syscalls</code>：对象数组，可选。</strong> 系统调用匹配规则。虽然可选，但部分默认动作没有规则就不实用：例如默认 <code>SCMP_ACT_KILL</code> 且数组为空或省略时，容器进程第一次系统调用就会被内核终止。</li>
+</ul>
+<p><code>syscalls</code> 的每项包含：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>names</code></td>
+<td>字符串数组，必填</td>
+<td>系统调用名称，必须至少有一项</td>
+</tr>
+<tr>
+<td><code>action</code></td>
+<td>字符串，必填</td>
+<td>匹配时采取的动作，常量见下方</td>
+</tr>
+<tr>
+<td><code>errnoRet</code></td>
+<td><code>uint</code>，可选</td>
+<td>该规则的 errno 返回值；规则与 <code>defaultErrnoRet</code> 相同，默认 <code>EPERM</code>，对不支持的动作设置时必须报错并失败</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>对象数组，可选</td>
+<td>对系统调用参数值的匹配条件</td>
+</tr>
+</tbody>
+</table>
+<p>原文列出的动作常量（libseccomp v2.6.0）：</p>
+<pre><code class="language-text">SCMP_ACT_KILL
+SCMP_ACT_KILL_PROCESS
+SCMP_ACT_KILL_THREAD
+SCMP_ACT_TRAP
+SCMP_ACT_ERRNO
+SCMP_ACT_TRACE
+SCMP_ACT_ALLOW
+SCMP_ACT_LOG
+SCMP_ACT_NOTIFY
+</code></pre>
+<p><code>args</code> 每项包含：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>index</code></td>
+<td><code>uint</code>，必填</td>
+<td>系统调用参数的索引</td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td><code>uint64</code>，必填</td>
+<td>参数比较值</td>
+</tr>
+<tr>
+<td><code>valueTwo</code></td>
+<td><code>uint64</code>，可选</td>
+<td>参数比较所需的第二个值</td>
+</tr>
+<tr>
+<td><code>op</code></td>
+<td>字符串，必填</td>
+<td>比较运算符</td>
+</tr>
+</tbody>
+</table>
+<p>原文列出的比较运算符：<code>SCMP_CMP_NE</code>、<code>SCMP_CMP_LT</code>、<code>SCMP_CMP_LE</code>、<code>SCMP_CMP_EQ</code>、<code>SCMP_CMP_GE</code>、<code>SCMP_CMP_GT</code>、<code>SCMP_CMP_MASKED_EQ</code>。</p>
+<blockquote>
+<p><strong>译注：</strong> 这些运算符分别对应不等、小于、小于等于、等于、大于等于、大于、按掩码比较。常用动作 <code>ALLOW</code> 放行，<code>ERRNO</code> 让调用返回错误，<code>KILL_PROCESS</code> 终止进程，<code>NOTIFY</code> 交给用户态处理。<code>architectures</code> 是系统调用 ABI，不是选择容器镜像的 CPU 平台。原例默认放行，仅让匹配到的 <code>getcwd</code>、<code>chmod</code> 返回错误，不是“只允许这两个调用”。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;seccomp&quot;: {
+    &quot;defaultAction&quot;: &quot;SCMP_ACT_ALLOW&quot;,
+    &quot;architectures&quot;: [
+        &quot;SCMP_ARCH_X86&quot;,
+        &quot;SCMP_ARCH_X32&quot;
+    ],
+    &quot;syscalls&quot;: [
+        {
+            &quot;names&quot;: [
+                &quot;getcwd&quot;,
+                &quot;chmod&quot;
+            ],
+            &quot;action&quot;: &quot;SCMP_ACT_ERRNO&quot;
+        }
+    ]
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxSeccomp&quot; /&gt;Seccomp
+
+Seccomp provides application sandboxing mechanism in the Linux kernel.
+Seccomp configuration allows one to configure actions to take for matched syscalls and furthermore also allows matching on values passed as arguments to syscalls.
+For more information about Seccomp, see [Seccomp][seccomp] kernel documentation.
+The actions, architectures, and operators are strings that match the definitions in seccomp.h from [libseccomp][] and are translated to corresponding values.
+
+**`seccomp`** (object, OPTIONAL)
+
+The following parameters can be specified to set up seccomp:
+
+* **`defaultAction`** *(string, REQUIRED)* - the default action for seccomp. Allowed values are the same as `syscalls[].action`.
+* **`defaultErrnoRet`** *(uint, OPTIONAL)* - the errno return code to use.
+    Some actions like `SCMP_ACT_ERRNO` and `SCMP_ACT_TRACE` allow to specify the errno code to return.
+    When the action doesn&#x27;t support an errno, the runtime MUST print and error and fail.
+    The default is `EPERM`.
+* **`architectures`** *(array of strings, OPTIONAL)* - the architecture used for system calls.
+    A valid list of constants as of libseccomp v2.6.0 is shown below.
+
+    * `SCMP_ARCH_X86`
+    * `SCMP_ARCH_X86_64`
+    * `SCMP_ARCH_X32`
+    * `SCMP_ARCH_ARM`
+    * `SCMP_ARCH_AARCH64`
+    * `SCMP_ARCH_MIPS`
+    * `SCMP_ARCH_MIPS64`
+    * `SCMP_ARCH_MIPS64N32`
+    * `SCMP_ARCH_MIPSEL`
+    * `SCMP_ARCH_MIPSEL64`
+    * `SCMP_ARCH_MIPSEL64N32`
+    * `SCMP_ARCH_PPC`
+    * `SCMP_ARCH_PPC64`
+    * `SCMP_ARCH_PPC64LE`
+    * `SCMP_ARCH_S390`
+    * `SCMP_ARCH_S390X`
+    * `SCMP_ARCH_PARISC`
+    * `SCMP_ARCH_PARISC64`
+    * `SCMP_ARCH_RISCV64`
+    * `SCMP_ARCH_LOONGARCH64`
+    * `SCMP_ARCH_M68K`
+    * `SCMP_ARCH_SH`
+    * `SCMP_ARCH_SHEB`
+
+* **`flags`** *(array of strings, OPTIONAL)* - list of flags to use with seccomp(2).
+
+    A valid list of constants is shown below.
+
+    * `SECCOMP_FILTER_FLAG_TSYNC`
+    * `SECCOMP_FILTER_FLAG_LOG`
+    * `SECCOMP_FILTER_FLAG_SPEC_ALLOW`
+    * `SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV`
+
+* **`listenerPath`** *(string, OPTIONAL)* - specifies the path of UNIX domain socket over which the runtime will send the [container process state](#containerprocessstate) data structure when the `SCMP_ACT_NOTIFY` action is used.
+    This socket MUST use `AF_UNIX` domain and `SOCK_STREAM` type.
+    The runtime MUST send exactly one [container process state](#containerprocessstate) per connection.
+    The connection MUST NOT be reused and it MUST be closed after sending a seccomp state.
+    If sending to this socket fails, the runtime MUST [generate an error](runtime.md#errors).
+    If the `SCMP_ACT_NOTIFY` action is not used this value is ignored.
+
+    The runtime sends the following file descriptors using `SCM_RIGHTS` and set their names in the `fds` array of the [container process state](#containerprocessstate):
+
+    * **`seccompFd`** (string, REQUIRED) is the seccomp file descriptor returned by the seccomp syscall.
+
+* **`listenerMetadata`** *(string, OPTIONAL)* - specifies an opaque data to pass to the seccomp agent.
+    This string will be sent as the `metadata` field in the [container process state](#containerprocessstate).
+    This field MUST NOT be set if `listenerPath` is not set.
+
+* **`syscalls`** *(array of objects, OPTIONAL)* - match a syscall in seccomp.
+    While this property is OPTIONAL, some values of `defaultAction` are not useful without `syscalls` entries.
+    For example, if `defaultAction` is `SCMP_ACT_KILL` and `syscalls` is empty or unset, the kernel will kill the container process on its first syscall.
+    Each entry has the following structure:
+
+    * **`names`** *(array of strings, REQUIRED)* - the names of the syscalls.
+        `names` MUST contain at least one entry.
+    * **`action`** *(string, REQUIRED)* - the action for seccomp rules.
+        A valid list of constants as of libseccomp v2.6.0 is shown below.
+
+        * `SCMP_ACT_KILL`
+        * `SCMP_ACT_KILL_PROCESS`
+        * `SCMP_ACT_KILL_THREAD`
+        * `SCMP_ACT_TRAP`
+        * `SCMP_ACT_ERRNO`
+        * `SCMP_ACT_TRACE`
+        * `SCMP_ACT_ALLOW`
+        * `SCMP_ACT_LOG`
+        * `SCMP_ACT_NOTIFY`
+
+    * **`errnoRet`** *(uint, OPTIONAL)* - the errno return code to use.
+        Some actions like `SCMP_ACT_ERRNO` and `SCMP_ACT_TRACE` allow to specify the errno code to return.
+        When the action doesn&#x27;t support an errno, the runtime MUST print and error and fail.
+        The default is `EPERM`.
+
+    * **`args`** *(array of objects, OPTIONAL)* - the specific syscall in seccomp.
+        Each entry has the following structure:
+
+        * **`index`** *(uint, REQUIRED)* - the index for syscall arguments in seccomp.
+        * **`value`** *(uint64, REQUIRED)* - the value for syscall arguments in seccomp.
+        * **`valueTwo`** *(uint64, OPTIONAL)* - the value for syscall arguments in seccomp.
+        * **`op`** *(string, REQUIRED)* - the operator for syscall arguments in seccomp.
+            A valid list of constants as of libseccomp v2.6.0 is shown below.
+
+            * `SCMP_CMP_NE`
+            * `SCMP_CMP_LT`
+            * `SCMP_CMP_LE`
+            * `SCMP_CMP_EQ`
+            * `SCMP_CMP_GE`
+            * `SCMP_CMP_GT`
+            * `SCMP_CMP_MASKED_EQ`
+
+### Example
+
+```json
+&quot;seccomp&quot;: {
+    &quot;defaultAction&quot;: &quot;SCMP_ACT_ALLOW&quot;,
+    &quot;architectures&quot;: [
+        &quot;SCMP_ARCH_X86&quot;,
+        &quot;SCMP_ARCH_X32&quot;
+    ],
+    &quot;syscalls&quot;: [
+        {
+            &quot;names&quot;: [
+                &quot;getcwd&quot;,
+                &quot;chmod&quot;
+            ],
+            &quot;action&quot;: &quot;SCMP_ACT_ERRNO&quot;
+        }
+    ]
+}
+```</pre></details></section>
+<section id="s26"><h2>26. 容器进程状态</h2>
+<p>容器进程状态是通过 UNIX 套接字传递的数据结构。运行时<strong>必须</strong>把状态序列化为 JSON，作为普通负载发送；文件描述符<strong>必须</strong>通过 <code>SCM_RIGHTS</code> 发送。</p>
+<p>运行时<strong>可以</strong>使用多个 <code>sendmsg(2)</code> 调用发送这些数据；若使用多个调用，文件描述符<strong>必须只在第一次调用中发送</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型／要求</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ociVersion</code></td>
+<td>字符串，必填</td>
+<td>此状态符合的 OCI Runtime Specification 版本</td>
+</tr>
+<tr>
+<td><code>fds</code></td>
+<td>数组，可选</td>
+<td>已传递文件描述符的名称字符串数组；名称索引必须与 <code>SCM_RIGHTS</code> 中描述符索引对应</td>
+</tr>
+<tr>
+<td><code>pid</code></td>
+<td><code>int</code>，必填</td>
+<td>从运行时视角看到的容器进程 PID</td>
+</tr>
+<tr>
+<td><code>metadata</code></td>
+<td>字符串，可选</td>
+<td>不透明元数据</td>
+</tr>
+<tr>
+<td><code>state</code></td>
+<td>容器状态对象，必填</td>
+<td><code>runtime.md</code> 定义的容器状态</td>
+</tr>
+</tbody>
+</table>
+<p>下面原例在 <code>SCM_RIGHTS</code> 中传递一个 <code>seccompFd</code>。</p>
+<blockquote>
+<p><strong>译注：</strong> 不能只在 JSON 中写一个文件描述符数字就完成跨进程传递。真正传递描述符用 <code>SCM_RIGHTS</code>；JSON 的 <code>fds</code> 只是为它们标注名字。这里的 <code>pid</code> 也不一定等于容器内看到的 PID。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>{
+    &quot;ociVersion&quot;: &quot;1.0.2&quot;,
+    &quot;fds&quot;: [
+        &quot;seccompFd&quot;
+    ],
+    &quot;pid&quot;: 4422,
+    &quot;metadata&quot;: &quot;MKNOD=/dev/null,/dev/net/tun;BPF_MAP_TYPES=hash,array&quot;,
+    &quot;state&quot;: {
+        &quot;ociVersion&quot;: &quot;1.0.2&quot;,
+        &quot;id&quot;: &quot;oci-container1&quot;,
+        &quot;status&quot;: &quot;creating&quot;,
+        &quot;pid&quot;: 4422,
+        &quot;bundle&quot;: &quot;/containers/redis&quot;,
+        &quot;annotations&quot;: {
+            &quot;myKey&quot;: &quot;myValue&quot;
+        }
+    }
+}
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>### &lt;a name=&quot;containerprocessstate&quot; /&gt;The Container Process State
+
+The container process state is a data structure passed via a UNIX socket.
+The container runtime MUST send the container process state over the UNIX socket as regular payload serialized in JSON and file descriptors MUST be sent using `SCM_RIGHTS`.
+The container runtime MAY use several `sendmsg(2)` calls to send the aforementioned data.
+If more than one `sendmsg(2)` is used, the file descriptors MUST be sent only in the first call.
+
+The container process state includes the following properties:
+
+* **`ociVersion`** (string, REQUIRED) is version of the Open Container Initiative Runtime Specification with which the container process state complies.
+* **`fds`** (array, OPTIONAL) is a string array containing the names of the file descriptors passed.
+    The index of the name in this array corresponds to index of the file descriptors in the `SCM_RIGHTS` array.
+* **`pid`** (int, REQUIRED) is the container process ID, as seen by the runtime.
+* **`metadata`** (string, OPTIONAL) opaque metadata.
+* **`state`** ([state](runtime.md#state), REQUIRED) is the state of the container.
+
+Example sending a single `seccompFd` file descriptor in the `SCM_RIGHTS` array:
+
+```json
+{
+    &quot;ociVersion&quot;: &quot;1.0.2&quot;,
+    &quot;fds&quot;: [
+        &quot;seccompFd&quot;
+    ],
+    &quot;pid&quot;: 4422,
+    &quot;metadata&quot;: &quot;MKNOD=/dev/null,/dev/net/tun;BPF_MAP_TYPES=hash,array&quot;,
+    &quot;state&quot;: {
+        &quot;ociVersion&quot;: &quot;1.0.2&quot;,
+        &quot;id&quot;: &quot;oci-container1&quot;,
+        &quot;status&quot;: &quot;creating&quot;,
+        &quot;pid&quot;: 4422,
+        &quot;bundle&quot;: &quot;/containers/redis&quot;,
+        &quot;annotations&quot;: {
+            &quot;myKey&quot;: &quot;myValue&quot;
+        }
+    }
+}
+```</pre></details></section>
+<section id="s27"><h2>27. 根文件系统的挂载传播</h2>
+<p><strong><code>rootfsPropagation</code>：字符串，可选。</strong> 设置 rootfs 的挂载传播行为，允许 <code>shared</code>、<code>slave</code>、<code>private</code>、<code>unbindable</code>。</p>
+<p>peer group（对等组）是一组相互传播事件的 VFS 挂载。嵌套容器是指在已有容器内启动的容器。</p>
+<ul>
+<li><strong><code>shared</code>：</strong> rootfs 挂载属于一个新的对等组。后续相关挂载（例如嵌套容器）也会属于该对等组，向 rootfs 传播事件。注意，这<strong>不意味着与宿主机共享</strong>。</li>
+<li><strong><code>slave</code>：</strong> rootfs 接收来自宿主机的挂载传播事件，例如宿主机新增挂载可在容器中出现；反方向不传播。</li>
+<li><strong><code>private</code>：</strong> rootfs 不接收宿主机挂载传播事件，嵌套容器中的后续挂载与宿主机及 rootfs 隔离，即使嵌套容器的 <code>rootfsPropagation</code> 为 <code>shared</code>。</li>
+<li><strong><code>unbindable</code>：</strong> 类似 private，但该挂载不能被 bind-mount（绑定挂载）。</li>
+</ul>
+<p>更多信息见内核 Shared Subtrees 文档。</p>
+<blockquote>
+<p><strong>译注：</strong> 这里传播的是挂载／卸载事件，不是复制文件内容，也不是设置文件读写权限。上述描述保留原文的容器场景简化；实际传播还取决于具体挂载的 peer/master 关系。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;rootfsPropagation&quot;: &quot;slave&quot;,
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxRootfsMountPropagation&quot; /&gt;Rootfs Mount Propagation
+
+**`rootfsPropagation`** (string, OPTIONAL) sets the rootfs&#x27;s mount propagation.
+Its value is either `shared`, `slave`, `private` or `unbindable`.
+It&#x27;s worth noting that a peer group is defined as a group of VFS mounts that propagate events to each other.
+A nested container is defined as a container launched inside an existing container.
+
+* **`shared`**: the rootfs mount belongs to a new peer group.
+    This means that further mounts (e.g. nested containers) will also belong to that peer group and will propagate events to the rootfs.
+    Note this does not mean that it&#x27;s shared with the host.
+* **`slave`**: the rootfs mount receives propagation events from the host (e.g. if something is mounted on the host it will also appear in the container) but not the other way around.
+* **`private`**: the rootfs mount doesn&#x27;t receive mount propagation events from the host and further mounts in nested containers will be isolated from the host and from the rootfs (even if the nested container `rootfsPropagation` option is shared).
+* **`unbindable`**: the rootfs mount is a private mount that cannot be bind-mounted.
+
+The [Shared Subtrees][sharedsubtree] article in the kernel documentation has more information about mount propagation.
+
+### Example
+
+```json
+&quot;rootfsPropagation&quot;: &quot;slave&quot;,
+```</pre></details></section>
+<section id="s28"><h2>28. 屏蔽路径</h2>
+<p><strong><code>maskedPaths</code>：字符串数组，可选。</strong> 在容器内遮蔽列出的路径，使其不可读取。所有值<strong>必须</strong>是容器命名空间内的绝对路径。</p>
+<blockquote>
+<p><strong>译注：</strong> 原例屏蔽 <code>/proc/kcore</code>。屏蔽是让容器无法读取目标内容，不是要求删除宿主机上的对应文件。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;maskedPaths&quot;: [
+    &quot;/proc/kcore&quot;
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxMaskedPaths&quot; /&gt;Masked Paths
+
+**`maskedPaths`** (array of strings, OPTIONAL) will mask over the provided paths inside the container so that they cannot be read.
+The values MUST be absolute paths in the [container namespace](glossary.md#container_namespace).
+
+### Example
+
+```json
+&quot;maskedPaths&quot;: [
+    &quot;/proc/kcore&quot;
+]
+```</pre></details></section>
+<section id="s29"><h2>29. 只读路径</h2>
+<p><strong><code>readonlyPaths</code>：字符串数组，可选。</strong> 将列出的容器内路径设为只读。所有值<strong>必须</strong>是容器命名空间内的绝对路径。</p>
+<blockquote>
+<p><strong>译注：</strong> 原例是 <code>/proc/sys</code>。只读通常仍可读取；与上一节“屏蔽读取”不同。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;readonlyPaths&quot;: [
+    &quot;/proc/sys&quot;
+]
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxReadonlyPaths&quot; /&gt;Readonly Paths
+
+**`readonlyPaths`** (array of strings, OPTIONAL) will set the provided paths as readonly inside the container.
+The values MUST be absolute paths in the [container namespace](glossary.md#container-namespace).
+
+### Example
+
+```json
+&quot;readonlyPaths&quot;: [
+    &quot;/proc/sys&quot;
+]
+```</pre></details></section>
+<section id="s30"><h2>30. 挂载安全标签</h2>
+<p><strong><code>mountLabel</code>：字符串，可选。</strong> 为容器中的挂载设置 SELinux 安全上下文。</p>
+<blockquote>
+<p><strong>译注：</strong> 这是 SELinux 的访问控制标签，不是挂载点名称，也不是普通 UID/GID 或文件权限位。下面原例是一个包含用户、角色、类型及安全级别／类别的 SELinux 上下文字符串。</p>
+</blockquote>
+
+<p class="example">原文示例／代码（原样保留）</p><pre><code>&quot;mountLabel&quot;: &quot;system_u:object_r:svirt_sandbox_file_t:s0:c715,c811&quot;
+</code></pre>
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxMountLabel&quot; /&gt;Mount Label
+
+**`mountLabel`** (string, OPTIONAL) will set the Selinux context for the mounts in the container.
+
+### Example
+
+```json
+&quot;mountLabel&quot;: &quot;system_u:object_r:svirt_sandbox_file_t:s0:c715,c811&quot;
+```</pre></details></section>
+<section id="s31"><h2>31. Linux 执行个性（Personality）</h2>
+<p><strong><code>personality</code>：对象，可选。</strong> 设置 Linux 执行个性，详见 <code>personality(2)</code>。许多相关选项已经过时、很少使用，部分还会降低安全性，所以本规范只支持可用选项中的一小部分。</p>
+<ul>
+<li><strong><code>domain</code>：字符串，必填。</strong> 执行域，可选值是 <code>LINUX</code>、<code>LINUX32</code>。<code>LINUX32</code> 会让 <code>uname</code> 系统调用报告 32 位 CPU 类型，例如 <code>i686</code>。</li>
+<li><strong><code>flags</code>：字符串数组，可选。</strong> 附加标志。当前没有受支持的标志值。</li>
+</ul>
+<blockquote>
+<p><strong>译注：</strong> 这是进程的兼容性行为设置，不是 CPU 模拟器。仅指定 <code>LINUX32</code> 不会自动让任意架构的程序在机器上运行。</p>
+</blockquote>
+
+<details><summary>展开本节英文原文</summary><pre>## &lt;a name=&quot;configLinuxPersonality&quot; /&gt;Personality
+
+**`personality`** (object, OPTIONAL) sets the Linux execution personality. For more information
+see the [personality][personality.2] syscall documentation. As most of the options are
+obsolete and rarely used, and some reduce security, the currently supported set is a small
+subset of the available options.
+
+* **`domain`** *(string, REQUIRED)* - the execution domain.
+    The valid list of constants is shown below. `LINUX32` will set the `uname` system call to show
+    a 32 bit CPU type, such as `i686`.
+
+    * `LINUX`
+    * `LINUX32`
+
+* **`flags`** *(array of strings, OPTIONAL)* - the additional flags to apply.
+    Currently no flag values are supported.</pre></details></section>
+<section id="references"><h2>原文引用与许可证</h2><p><a href="config-linux.md">英文原文快照</a> · <a href="LICENSE">Apache License 2.0 全文</a></p>
+<ul>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/cgroups.txt">cgroup-v1</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/blkio-controller.txt">cgroup-v1-blkio</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/cpusets.txt">cgroup-v1-cpusets</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/devices.txt">cgroup-v1-devices</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/hugetlb.txt">cgroup-v1-hugetlb</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/memory.txt">cgroup-v1-memory</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/net_cls.txt">cgroup-v1-net-cls</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/net_prio.txt">cgroup-v1-net-prio</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/pids.txt">cgroup-v1-pids</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v1/rdma.txt">cgroup-v1-rdma</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/cgroup-v2.txt">cgroup-v2</a></li>
+<li><a href="https://docs.kernel.org/admin-guide/cgroup-v2.html#io">cgroup-v2-io</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/admin-guide/devices.txt">devices</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/filesystems/devpts.txt">devpts</a></li>
+<li><a href="https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap03.html#tag_03_164">file</a></li>
+<li><a href="https://github.com/seccomp/libseccomp">libseccomp</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/filesystems/proc.txt">proc</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/prctl/seccomp_filter.txt">seccomp</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/filesystems/sharedsubtree.txt">sharedsubtree</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/filesystems/sysfs.txt">sysfs</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/filesystems/tmpfs.txt">tmpfs</a></li>
+<li><a href="https://man7.org/linux/man-pages/man4/full.4.html">full.4</a></li>
+<li><a href="https://man7.org/linux/man-pages/man2/set_mempolicy.2.html">set_mempolicy.2</a></li>
+<li><a href="https://man7.org/linux/man-pages/man1/mknod.1.html">mknod.1</a></li>
+<li><a href="https://man7.org/linux/man-pages/man2/mknod.2.html">mknod.2</a></li>
+<li><a href="https://man7.org/linux/man-pages/man7/namespaces.7.html">namespaces.7_2</a></li>
+<li><a href="https://docs.kernel.org/networking/netdevices.html">net_device</a></li>
+<li><a href="https://man7.org/linux/man-pages/man7/network_namespaces.7.html">net_namespaces.7</a></li>
+<li><a href="https://systemd.io/PREDICTABLE_INTERFACE_NAMES">predictable-network-interfaces-names</a></li>
+<li><a href="https://www.ietf.org/rfc/rfc3549.txt">rfc3549</a></li>
+<li><a href="https://man7.org/linux/man-pages/man4/null.4.html">null.4</a></li>
+<li><a href="https://man7.org/linux/man-pages/man2/personality.2.html">personality.2</a></li>
+<li><a href="https://man7.org/linux/man-pages/man4/pts.4.html">pts.4</a></li>
+<li><a href="https://man7.org/linux/man-pages/man4/random.4.html">random.4</a></li>
+<li><a href="https://man7.org/linux/man-pages/man8/sysctl.8.html">sysctl.8</a></li>
+<li><a href="https://man7.org/linux/man-pages/man4/tty.4.html">tty.4</a></li>
+<li><a href="https://man7.org/linux/man-pages/man4/zero.4.html">zero.4</a></li>
+<li><a href="https://man7.org/linux/man-pages/man7/user_namespaces.7.html">user-namespaces</a></li>
+<li><a href="https://www.kernel.org/doc/Documentation/x86/intel_rdt_ui.txt">intel-rdt-cat-kernel-interface</a></li>
+<li><a href="https://man7.org/linux/man-pages/man7/time_namespaces.7.html">time_namespaces.7</a></li>
+</ul>
+<p>相关规范：<a href="https://github.com/opencontainers/runtime-spec/blob/daf62c303ae60555e30974117c51e54a74cc54d7/config.md">通用配置</a> · <a href="https://github.com/opencontainers/runtime-spec/blob/daf62c303ae60555e30974117c51e54a74cc54d7/runtime.md">运行时行为与状态</a> · <a href="https://github.com/opencontainers/runtime-spec/blob/daf62c303ae60555e30974117c51e54a74cc54d7/glossary.md">术语表</a></p>
+</section></main></body></html>

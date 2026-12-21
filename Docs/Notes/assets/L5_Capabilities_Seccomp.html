@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>W1 L5 权限与系统调用限制：capabilities(7) 与 seccomp(2) 完整教学讲义</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-light: #64748b;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --accent: #0f766e;
+      --accent-soft: #f0fdfa;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --warn-border: #fde68a;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --danger-border: #fecaca;
+      --purple: #6d28d9;
+      --purple-soft: #f5f3ff;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
+      --radius: 10px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      font-size: 15px;
+    }
+
+    /* Layout */
+    .layout {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      max-width: 1440px;
+      margin: 0 auto;
+      min-height: 100vh;
+    }
+
+    /* Sidebar TOC */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 18px;
+    }
+    .sidebar-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-light);
+      margin-bottom: 12px;
+    }
+    .toc {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .toc li { margin-bottom: 4px; }
+    .toc a {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 6px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      transition: all 0.15s ease;
+    }
+    .toc a:hover, .toc a.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .toc .toc-sub {
+      padding-left: 20px;
+      font-size: 12.5px;
+      color: var(--text-light);
+    }
+    .sidebar-meta {
+      margin-top: 22px;
+      padding: 12px;
+      background: var(--surface-alt);
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .sidebar-meta strong { color: var(--text); }
+
+    /* Main Content */
+    .main {
+      padding: 34px 48px 72px;
+      max-width: 1060px;
+    }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #f8fafc;
+      border-radius: 14px;
+      padding: 28px 32px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow-md);
+    }
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+    }
+    .badge-hero {
+      background: rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .badge-blue { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary-border); }
+    .badge-teal { background: var(--accent-soft); color: var(--accent); border: 1px solid #99f6e4; }
+    .badge-amber { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn-border); }
+    .badge-red { background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-border); }
+    .badge-purple { background: var(--purple-soft); color: var(--purple); border: 1px solid #ddd6fe; }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 26px;
+      line-height: 1.3;
+    }
+    .hero p {
+      margin: 0;
+      color: #cbd5e1;
+      font-size: 14.5px;
+    }
+
+    /* Sections & Cards */
+    section {
+      margin-bottom: 36px;
+      scroll-margin-top: 20px;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 16px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    h3 {
+      font-size: 17px;
+      margin: 22px 0 10px;
+      color: #1e293b;
+    }
+    h4 {
+      font-size: 14.5px;
+      margin: 14px 0 6px;
+      color: var(--text);
+    }
+    p { margin: 0 0 12px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 22px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .grid-5 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    /* Callouts */
+    .callout {
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin: 14px 0;
+      border-left: 4px solid;
+      font-size: 14px;
+    }
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: block;
+    }
+    .callout-info { background: var(--primary-soft); border-color: var(--primary); color: #1e3a8a; }
+    .callout-warn { background: var(--warn-soft); border-color: #d97706; color: #78350f; }
+    .callout-danger { background: var(--danger-soft); border-color: #dc2626; color: #7f1d1d; }
+    .callout-tip { background: var(--accent-soft); border-color: #0d9488; color: #134e4a; }
+
+    /* Code & Inline Code */
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      background: var(--surface-alt);
+      color: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 16px 18px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.55;
+      margin: 12px 0 16px;
+    }
+    pre code {
+      background: transparent;
+      color: inherit;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+    }
+    .c-kw { color: #93c5fd; }
+    .c-str { color: #86efac; }
+    .c-num { color: #fcd34d; }
+    .c-cmt { color: #94a3b8; font-style: italic; }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 12px 0 18px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      font-weight: 700;
+      color: #1e293b;
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #f8fafc; }
+
+    /* Diagrams */
+    .diagram-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin: 14px 0 18px;
+      text-align: center;
+      overflow-x: auto;
+    }
+    .diagram-caption {
+      font-size: 12.5px;
+      color: var(--text-light);
+      margin-top: 8px;
+    }
+
+    /* Formula Box */
+    .formula-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      padding: 16px 20px;
+      border-radius: 8px;
+      line-height: 1.8;
+      margin: 12px 0;
+    }
+    .formula-box .hl-p { color: #60a5fa; font-weight: 600; }
+    .formula-box .hl-f { color: #34d399; font-weight: 600; }
+    .formula-box .hl-op { color: #fbbf24; font-weight: 700; }
+
+    /* Interactive Widgets */
+    .interactive-panel {
+      background: var(--surface);
+      border: 1px solid var(--primary-border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin: 16px 0;
+      box-shadow: var(--shadow-sm);
+    }
+    .interactive-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .interactive-header h4 { margin: 0; color: var(--primary); font-size: 15.5px; }
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .toggle-group {
+      background: var(--surface-alt);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .toggle-group-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    label.chk {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      margin-bottom: 5px;
+    }
+    .sim-output {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 13.5px;
+    }
+    .sim-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .pill-on { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .pill-off { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
+    .pill-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+
+    select, input[type="text"] {
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    /* Details / Accordion */
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 10px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text);
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after {
+      content: "展开 ▾";
+      font-size: 12px;
+      color: var(--primary);
+      font-weight: 600;
+    }
+    details[open] summary::after { content: "收起 ▴"; }
+    details[open] summary { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+
+    .btn {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--surface-alt); }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: #1d4ed8; }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .main { padding: 24px 20px 48px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-title">W1 L5 学习目录</div>
+    <ul class="toc">
+      <li><a href="#overview">0. 学习定位与安全隔离全景</a></li>
+      <li><a href="#cap-intro">1. capabilities(7) 概述</a></li>
+      <li><a class="toc-sub" href="#cap-sets">1.1 线程五组能力位图</a></li>
+      <li><a class="toc-sub" href="#cap-execve">1.2 文件能力与 execve 转换</a></li>
+      <li><a class="toc-sub" href="#cap-uid">1.3 Root / UID 变更与 securebits</a></li>
+      <li><a class="toc-sub" href="#cap-admin">1.4 重点：CAP_SYS_ADMIN 与 CAP_NET_ADMIN</a></li>
+      <li><a class="toc-sub" href="#cap-all">1.5 全部 41 项 Capabilities 速查</a></li>
+      <li><a class="toc-sub" href="#cap-userns">1.6 与 User Namespace 的交互</a></li>
+      <li><a href="#seccomp-intro">2. seccomp(2) 核心机制</a></li>
+      <li><a class="toc-sub" href="#seccomp-modes">2.1 两种模式与四个操作</a></li>
+      <li><a class="toc-sub" href="#seccomp-nnp">2.2 为什么需要 no_new_privs？</a></li>
+      <li><a class="toc-sub" href="#seccomp-filter">2.3 BPF Filter 与架构陷阱</a></li>
+      <li><a class="toc-sub" href="#seccomp-actions">2.4 返回动作与优先级规则</a></li>
+      <li><a class="toc-sub" href="#seccomp-proc">2.5 /proc 接口与审计日志</a></li>
+      <li><a href="#oci-mapping">3. 概念 → OCI / runc 配置对应</a></li>
+      <li><a class="toc-sub" href="#oci-cap">3.1 OCI capabilities 与 noNewPrivileges</a></li>
+      <li><a class="toc-sub" href="#oci-seccomp">3.2 OCI linux.seccomp 字段映射</a></li>
+      <li><a class="toc-sub" href="#w2-preview">3.3 本地核对命令与 W2 实验预告</a></li>
+      <li><a href="#quiz">4. W1 验收自测题</a></li>
+    </ul>
+
+    <div class="sidebar-meta">
+      <div><strong>课程阶段：</strong>W1 L5（预算 2h）</div>
+      <div><strong>参考基准：</strong>Linux 6.8 / man-pages / OCI Spec v1.2.1 (<code>runc spec</code>)</div>
+      <div><strong>范围边界：</strong>概念与配置映射；W2 做实际 OCI bundle deny 对照。</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="hero">
+      <div class="hero-badges">
+        <span class="badge badge-hero">W1 · L5 权限与系统调用限制</span>
+        <span class="badge badge-hero">capabilities(7)</span>
+        <span class="badge badge-hero">seccomp(2)</span>
+        <span class="badge badge-hero">OCI Runtime Config</span>
+      </div>
+      <h1>Linux Capabilities 与 Seccomp-BPF 教学讲义</h1>
+      <p>
+        面向 Container Runtime 与 Agent Sandbox 的底层权限边界梳理：理解内核如何把“超级用户特权”拆分为能力位图、如何通过 <code>no_new_privs</code> 与 Seccomp 过滤器收窄系统调用攻击面，以及它们如何精确映射到 W2 的 OCI <code>config.json</code>。
+      </p>
+    </div>
+
+    <!-- Section 0 -->
+    <section id="overview">
+      <h2>0. 学习定位与安全隔离全景</h2>
+      <p>
+        在 W1 的前四个单元（L1–L4）中，我们已经看到容器依赖 <strong>Namespace</strong> 隔离资源可见性、依赖 <strong>cgroup v2</strong> 限制资源配额。但仅有可见性与配额还不够——如果容器内进程拥有 <code>UID 0</code>（root）且可以任意调用内核 300+ 个系统调用，它依然可能通过挂载宿主文件系统、加载内核模块、探测内核漏洞或逃逸设备来突破边界。
+      </p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 860 220" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+            </marker>
+          </defs>
+          <!-- Box 1 -->
+          <rect x="15" y="25" width="185" height="150" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+          <text x="107" y="54" text-anchor="middle" font-size="14" font-weight="bold" fill="#1e3a8a">1. Namespaces</text>
+          <text x="107" y="76" text-anchor="middle" font-size="12" fill="#334155">决定“能看见什么”</text>
+          <text x="107" y="102" text-anchor="middle" font-size="11" fill="#475569">PID / Mount / Net / UTS</text>
+          <text x="107" y="120" text-anchor="middle" font-size="11" fill="#475569">IPC / Cgroup / User / Time</text>
+          <text x="107" y="152" text-anchor="middle" font-size="11" font-weight="bold" fill="#2563eb">资源视图隔离</text>
+
+          <!-- Box 2 -->
+          <rect x="225" y="25" width="185" height="150" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+          <text x="317" y="54" text-anchor="middle" font-size="14" font-weight="bold" fill="#134e4a">2. cgroups v2</text>
+          <text x="317" y="76" text-anchor="middle" font-size="12" fill="#334155">决定“能用多少”</text>
+          <text x="317" y="102" text-anchor="middle" font-size="11" fill="#475569">cpu.max / memory.max</text>
+          <text x="317" y="120" text-anchor="middle" font-size="11" fill="#475569">io.max / pids.max</text>
+          <text x="317" y="152" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f766e">防止 DoS / 资源耗尽</text>
+
+          <!-- Box 3 -->
+          <rect x="435" y="25" width="195" height="150" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+          <text x="532" y="54" text-anchor="middle" font-size="14" font-weight="bold" fill="#78350f">3. Capabilities</text>
+          <text x="532" y="76" text-anchor="middle" font-size="12" fill="#334155">决定“root 能做什么”</text>
+          <text x="532" y="102" text-anchor="middle" font-size="11" fill="#475569">拆分 41 项特权操作</text>
+          <text x="532" y="120" text-anchor="middle" font-size="11" fill="#475569">按线程检查 CapEff</text>
+          <text x="532" y="152" text-anchor="middle" font-size="11" font-weight="bold" fill="#b45309">特权最小化（本讲重点）</text>
+
+          <!-- Box 4 -->
+          <rect x="655" y="25" width="190" height="150" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+          <text x="750" y="54" text-anchor="middle" font-size="14" font-weight="bold" fill="#7f1d1d">4. Seccomp-BPF</text>
+          <text x="750" y="76" text-anchor="middle" font-size="12" fill="#334155">决定“能调用哪些入口”</text>
+          <text x="750" y="102" text-anchor="middle" font-size="11" fill="#475569">拦截 syscall 号与参数</text>
+          <text x="750" y="120" text-anchor="middle" font-size="11" fill="#475569">甚至禁止非特权 syscall</text>
+          <text x="750" y="152" text-anchor="middle" font-size="11" font-weight="bold" fill="#b91c1c">收窄内核攻击面（本讲重点）</text>
+
+          <line x1="200" y1="100" x2="223" y2="100" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="410" y1="100" x2="433" y2="100" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <line x1="630" y1="100" x2="653" y2="100" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+          <text x="430" y="205" text-anchor="middle" font-size="12" fill="#64748b">纵深防御：Capabilities 管“特权操作授权”，Seccomp 在系统调用入口直接过滤“能否到达内核处理函数”</text>
+        </svg>
+        <div class="diagram-caption">图 0-1：Linux 容器纵深隔离四层模型与各层职责边界</div>
+      </div>
+
+      <div class="callout callout-info">
+        <span class="callout-title">核心辨析：为什么有了 Capabilities 还需要 Seccomp？</span>
+        <ul>
+          <li><strong>Capabilities 只对需要特权的内核路径做检查</strong>：大量高危或曾爆出逃逸漏洞的系统调用（如 <code>bpf</code>、<code>userfaultfd</code>、<code>io_uring_setup</code>、<code>perf_event_open</code>、<code>keyctl</code> 或特定 <code>clone</code> 标志），即便普通用户或已丢弃全部 Capabilities 的进程，在默认内核配置下仍可能触及对应内核代码路径。</li>
+          <li><strong>Seccomp 站在更前端（系统调用分发入口）</strong>：不看你是 root 还是普通用户，直接依据 <code>syscall number</code>、<code>arch</code> 和 <code>args[0..5]</code> 放行、返回错误或杀掉进程。即便某个进程保留了部分 Capability，只要 Seccomp 拦截了对应系统调用，请求也根本进不到内核功能代码里。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Section 1 -->
+    <section id="cap-intro">
+      <h2>1. capabilities(7) 概述</h2>
+      <p>
+        传统 UNIX 把进程简单分成两类：<strong>特权进程（effective UID = 0，即 superuser / root）</strong>绕过几乎所有内核权限检查；<strong>非特权进程（effective UID ≠ 0）</strong>则必须基于 <code>euid</code>、<code>egid</code> 和附加组列表接受完整权限检查。
+      </p>
+      <p>
+        从 <strong>Linux 2.2</strong> 开始，内核把传统属于 root 的庞大权力拆成若干彼此独立的能力单元（<strong>Capabilities</strong>），每个能力可单独启用或禁用。<strong>关键设计特性：Capabilities 是 per-thread（每线程）属性</strong>，存放在内核 <code>struct cred</code> 中（注意与同样在 <code>cred</code> 中的 <code>uid/gid</code> 并列）。从 <strong>Linux 2.6.24</strong> 起，文件系统通过扩展属性支持可执行文件能力（File Capabilities），使得“内核检查 + 线程接口 + 文件赋能”三要素全部完整。
+      </p>
+      <p>
+        当前 Linux 内核中能力位图上限为 <strong>64 位</strong>（具体运行内核支持的最大编号可通过 <code>/proc/sys/kernel/cap_last_cap</code> 读取，本机 Linux 6.8 中为 <code>40</code>，即编号 <code>0..40</code> 共 41 项能力）。
+      </p>
+
+      <h3 id="cap-sets">1.1 线程五组能力位图（Thread Capability Sets）</h3>
+      <p>
+        每个线程都维护 5 组能力位图，可通过 <code>/proc/[pid]/status</code>（主线程）或 <code>/proc/[pid]/task/[tid]/status</code>（特定线程）直接查看其十六进制掩码：
+      </p>
+
+      <div class="grid-5">
+        <div class="card">
+          <span class="badge badge-blue">CapEff</span>
+          <h4>Effective（有效集）</h4>
+          <p style="font-size:13px; color:var(--text-muted);">
+            <strong>内核真正做权限检查时看的集合。</strong>线程即使在 Permitted 中拥有某能力，若不在 Effective 中，调用对应操作仍会失败（<code>EPERM</code>）。可在运行时按需从 Permitted 临时抬升/降下。
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge badge-teal">CapPrm</span>
+          <h4>Permitted（允许集）</h4>
+          <p style="font-size:13px; color:var(--text-muted);">
+            <strong>Effective 的上限超集</strong>（也是无 <code>CAP_SETPCAP</code> 时线程可加进 Inheritable 的上限）。一旦从 Permitted 丢弃某能力，除非 <code>execve</code> 一个 setuid-root 或带文件能力的程序，否则<strong>无法重新拿回</strong>。
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge badge-purple">CapInh</span>
+          <h4>Inheritable（可继承集）</h4>
+          <p style="font-size:13px; color:var(--text-muted);">
+            跨越 <code>execve(2)</code> 时保持不变，并与目标文件的 <code>F(inheritable)</code> 做按位与后并入新 Permitted。<strong>注意误区</strong>：普通非特权程序若文件本身没标 <code>F(inheritable)</code>，仅有 <code>CapInh</code> 并不会让子进程自动获权！
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge badge-amber">CapBnd</span>
+          <h4>Bounding（边界集）</h4>
+          <p style="font-size:13px; color:var(--text-muted);">
+            Linux 2.6.25 起变为每线程属性。它是 <code>execve</code> 的<strong>总天花板</strong>：与文件 <code>F(permitted)</code> 按位与，且限制向 <code>CapInh</code> 添加新位。通过 <code>prctl(PR_CAPBSET_DROP)</code> 丢弃后<strong>永久不可恢复</strong>（需 <code>CAP_SETPCAP</code>）。
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge badge-red">CapAmb</span>
+          <h4>Ambient（环境集, 4.3+）</h4>
+          <p style="font-size:13px; color:var(--text-muted);">
+            专为“非 root 启动普通无文件能力的子程序/脚本”设计。满足不变量：<strong>必须同时属于 Permitted 和 Inheritable</strong>（任一降低则 Ambient 自动移除）。执行 setuid/setgid 或带 file caps 的程序时自动清零。
+          </p>
+        </div>
+      </div>
+
+      <div class="callout callout-tip">
+        <span class="callout-title">记忆口诀：fork 与 execve 的不同</span>
+        <ul>
+          <li><code>fork(2)</code> / <code>clone(2)</code>：子线程直接<strong>原样拷贝</strong>父线程的五组能力集合。</li>
+          <li><code>execve(2)</code>：不仅切换可执行映像，还会依据下面的<strong>文件能力转换公式</strong>重新计算五组集合（其中非 root 进程原有的 Permitted/Effective 会被重新推导甚至清空）。</li>
+          <li><code>capget(2)</code> / <code>capset(2)</code>（推荐封装库 <code>libcap</code> 的 <code>cap_get_proc(3)</code> / <code>cap_set_proc(3)</code>）：线程修改自身 <code>Permitted</code>、<code>Effective</code>、<code>Inheritable</code>（新 <code>Prm ⊆ 旧 Prm</code>；新 <code>Eff ⊆ 新 Prm</code>；新 <code>Inh ⊆ 旧 Inh ∪ Bounding</code>，无 <code>CAP_SETPCAP</code> 时还必须 <code>⊆ 旧 Inh ∪ 旧 Prm</code>）。</li>
+        </ul>
+      </div>
+
+      <h3 id="cap-execve">1.2 文件能力（File Capabilities）与 execve(2) 转换规则</h3>
+      <p>
+        可执行文件可通过 <code>setcap(8)</code>（底层写入 <code>security.capability</code> 扩展属性，写入需要 <code>CAP_SETFCAP</code>）绑定三部分信息：
+      </p>
+      <ul>
+        <li><strong>File Permitted（<code>F(permitted)</code>，旧称 forced）</strong>：只要在进程 <code>P(bounding)</code> 允许范围内，执行该文件时自动授予进程 Permitted。</li>
+        <li><strong>File Inheritable（<code>F(inheritable)</code>，旧称 allowed）</strong>：与线程的 <code>P(inheritable)</code> 做按位与（<code>&amp;</code>），二者交集才会进入新进程的 Permitted。</li>
+        <li><strong>File Effective（<code>F(effective)</code>，单个 bit！）</strong>：不是位图而是一个开关位。若置 1，表示执行后把所有新获得的 Permitted 自动同步激活到 Effective；若为 0，新 Effective 仅包含 <code>P'(ambient)</code>（适用于“懂能力编程的 capability-aware 程序”按需自己 <code>capset</code> 启用）。</li>
+      </ul>
+
+      <p><strong>文件能力扩展属性版本演进：</strong></p>
+      <ul>
+        <li><code>VFS_CAP_REVISION_1</code>：早期 32 位掩码。</li>
+        <li><code>VFS_CAP_REVISION_2</code>（Linux 2.6.25）：扩展为 64 位掩码，在初始 user namespace 中设置文件能力时默认生成。</li>
+        <li><code>VFS_CAP_REVISION_3</code>（Linux 4.14，<strong>Namespaced file capabilities</strong>）：额外在扩展属性里编码了创建者所在 user namespace 的 <code>root UID</code>（映射到初始 userns 的真实 UID）。只有在该 userns 及其子孙 userns 中执行该文件时，这些能力才生效；宿主/其他 userns 执行不会获得特权。</li>
+      </ul>
+
+      <div class="formula-box">
+        <div><span class="hl-cmt">// capabilities(7) 规定的 execve(2) 精确计算公式（P=执行前, P'=执行后, F=文件能力）</span></div>
+        <div><span class="hl-p">P'(ambient)</span>     <span class="hl-op">=</span> (file is privileged) ? 0 : <span class="hl-p">P(ambient)</span></div>
+        <div><span class="hl-p">P'(permitted)</span>   <span class="hl-op">=</span> (<span class="hl-p">P(inheritable)</span> <span class="hl-op">&amp;</span> <span class="hl-f">F(inheritable)</span>) <span class="hl-op">|</span> (<span class="hl-f">F(permitted)</span> <span class="hl-op">&amp;</span> <span class="hl-p">P(bounding)</span>) <span class="hl-op">|</span> <span class="hl-p">P'(ambient)</span></div>
+        <div><span class="hl-p">P'(effective)</span>   <span class="hl-op">=</span> <span class="hl-f">F(effective)</span> ? <span class="hl-p">P'(permitted)</span> : <span class="hl-p">P'(ambient)</span></div>
+        <div><span class="hl-p">P'(inheritable)</span> <span class="hl-op">=</span> <span class="hl-p">P(inheritable)</span>   <span class="hl-cmt">// 保持不变</span></div>
+        <div><span class="hl-p">P'(bounding)</span>    <span class="hl-op">=</span> <span class="hl-p">P(bounding)</span>      <span class="hl-cmt">// 保持不变</span></div>
+      </div>
+
+      <p>
+        <strong>两个重要细节：</strong>
+      </p>
+      <ol>
+        <li><strong>“privileged file”的定义</strong>：包含文件能力（<code>F</code> 非空）或设置了 <code>set-user-ID</code> / <code>set-group-ID</code> 位。一旦是特权文件，<code>P'(ambient)</code> 强制清零，防止非特权环境携带的 Ambient 干扰特权二进制。</li>
+        <li><strong>Capability-dumb binary 安全检查</strong>：如果一个文件设置了 <code>F(effective) = 1</code>，内核认为该程序自己不会调用 <code>libcap</code> 检查权限（capability-dumb，例如由传统 setuid 程序改造而来）。若执行后因为 <code>P(bounding)</code> 掩码屏蔽导致它没有拿全 <code>F(permitted)</code> 的所有位，<code>execve(2)</code> 直接失败返回 <code>EPERM</code>，避免程序在“以为自己有全权但实际残缺”的危险状态下运行！</li>
+        <li>若内核以 <code>no_file_caps</code> 启动，或挂载选项带 <code>nosuid</code>（同 <code>execve(2)</code> 忽略 suid 的条件），文件能力会被视为空。</li>
+      </ol>
+
+      <!-- Interactive Capability Simulator -->
+      <div class="interactive-panel" id="cap-sim">
+        <div class="interactive-header">
+          <h4>交互式模拟器：验证 execve(2) 能力集合转换公式</h4>
+          <button class="btn" onclick="resetCapSim()">重置默认</button>
+        </div>
+        <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
+          假设考察某一项能力（例如 <code>CAP_NET_ADMIN</code>），勾选执行前线程集合 <code>P()</code>、文件能力 <code>F()</code> 以及是否涉及 UID 0（root）或 <code>SECBIT_NOROOT</code>，实时观察 <code>execve(2)</code> 后的结果 <code>P'()</code>。
+        </p>
+        <div class="toggle-grid">
+          <div class="toggle-group">
+            <div class="toggle-group-title">执行前线程状态 P()</div>
+            <label class="chk"><input type="checkbox" id="sim-ruid0" onchange="updateCapSim()" /> real UID = 0 或 eff UID = 0（或 setuid-root）</label>
+            <label class="chk"><input type="checkbox" id="sim-noroot" onchange="updateCapSim()" /> 开启 SECBIT_NOROOT</label>
+            <label class="chk"><input type="checkbox" id="sim-pbnd" checked onchange="updateCapSim()" /> P(bounding) 含该能力</label>
+            <label class="chk"><input type="checkbox" id="sim-pprm" onchange="updateCapSim()" /> P(permitted) 含该能力</label>
+            <label class="chk"><input type="checkbox" id="sim-pinh" onchange="updateCapSim()" /> P(inheritable) 含该能力</label>
+            <label class="chk"><input type="checkbox" id="sim-pamb" onchange="updateCapSim()" /> P(ambient) 含该能力（需 Prm&amp;Inh）</label>
+          </div>
+          <div class="toggle-group">
+            <div class="toggle-group-title">目标可执行文件属性 F()</div>
+            <label class="chk"><input type="checkbox" id="sim-fprm" onchange="updateCapSim()" /> F(permitted) 含该能力</label>
+            <label class="chk"><input type="checkbox" id="sim-finh" onchange="updateCapSim()" /> F(inheritable) 含该能力</label>
+            <label class="chk"><input type="checkbox" id="sim-feff" onchange="updateCapSim()" /> F(effective) = 1（capability-dumb 位）</label>
+            <label class="chk"><input type="checkbox" id="sim-suid" onchange="updateCapSim()" /> 文件设置了 set-user-ID / set-group-ID 位</label>
+          </div>
+        </div>
+        <div class="sim-output" id="cap-sim-out"></div>
+      </div>
+
+      <h3 id="cap-uid">1.3 Root、UID 变更与 securebits 机制</h3>
+      <p>为了兼容传统 UNIX 语义，当进程的 UID 为 0 或切换 UID 时，内核有如下特殊规则：</p>
+      <ul>
+        <li><strong>Root 执行程序时（无 <code>SECBIT_NOROOT</code>）</strong>：若执行前/setuid 后 <code>real UID == 0</code> 或 <code>effective UID == 0</code>，则文件能力在概念上被视为 <code>F(inheritable) = all-1s</code>、<code>F(permitted) = all-1s</code>；若 <code>euid == 0</code> 则 <code>F(effective) = 1</code>。代入公式即简化为：<code>P'(permitted) = P(inheritable) | P(bounding)</code>，<code>P'(effective) = P'(permitted)</code>。这也是为什么容器即使以 UID 0 运行，只要把不需要的能力从 <strong>Bounding set</strong> 踢掉，容器内 root 也拿不到那些权限！</li>
+        <li><strong>例外（set-user-ID-root 程序自身带有文件能力时）</strong>：当 <code>ruid ≠ 0</code>、<code>euid == 0</code>（setuid-root）且文件本身带有能力属性（哪怕是空能力集！）时，内核<strong>遵守</strong>文件上的真实能力位，而不再假想全 1。</li>
+        <li><strong>进程运行时改变 UID（<code>setuid</code> / <code>setresuid</code> / <code>setfsuid</code>）</strong>：
+          <ul>
+            <li>若 <code>ruid</code>、<code>euid</code>、<code>suid</code> 原先至少有一个为 0，修改后全部变为非 0 → 清空 <code>Permitted</code>、<code>Effective</code>、<code>Ambient</code>（除非提前设置了 <code>SECBIT_KEEP_CAPS</code> 或 <code>SECBIT_NO_SETUID_FIXUP</code>）。</li>
+            <li><code>euid</code> 从 0 变为非 0 → 清空 <code>Effective</code>；从非 0 变回 0 → 将 <code>Permitted</code> 拷贝至 <code>Effective</code>。</li>
+            <li><code>fsuid</code> 从 0 变为非 0 → 从 <code>Effective</code> 清除文件访问相关能力（<code>CAP_CHOWN</code>、<code>CAP_DAC_OVERRIDE</code>、<code>CAP_DAC_READ_SEARCH</code>、<code>CAP_FOWNER</code>、<code>CAP_FSETID</code>、<code>CAP_LINUX_IMMUTABLE</code>、<code>CAP_MAC_OVERRIDE</code>、<code>CAP_MKNOD</code>）。</li>
+          </ul>
+        </li>
+        <li><strong><code>securebits</code>（纯 Capabilities 环境，Linux 2.6.26+）</strong>：通过 <code>prctl(PR_SET_SECUREBITS, ...)</code>（需要 <code>CAP_SETPCAP</code>）可关闭 UID 0 的特权魔力：<code>SECBIT_NOROOT</code>（禁用 root execve 特殊赋权）、<code>SECBIT_NO_SETUID_FIXUP</code>（UID 在 0 与非 0 间切换时不调整能力集）、<code>SECBIT_KEEP_CAPS</code>（仅保留 Permitted，会在 execve 清空）、<code>SECBIT_NO_CAP_AMBIENT_RAISE</code>（禁止提升 Ambient）。每个标志都有不可逆的 <code>*_LOCKED</code> 版本，可彻底锁死后代进程只能通过 File Capabilities 获取能力。</li>
+      </ul>
+
+      <h3 id="cap-admin">1.4 重点精讲：<code>CAP_SYS_ADMIN</code> 与 <code>CAP_NET_ADMIN</code></h3>
+      <p>
+        学习路线中特别点名必须掌握这两项能力。它们恰好代表了容器运行时配置中最常见的两个权限开关与安全权衡：
+      </p>
+
+      <div class="grid-2">
+        <div class="card" style="border-top: 4px solid #dc2626;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h4 style="margin:0; font-size:16px; color:#991b1b;"><code>CAP_SYS_ADMIN</code> (Bit 21)</h4>
+            <span class="badge badge-red">过载的“新 root” · 默认必须禁用</span>
+          </div>
+          <p style="font-size:13.5px;">
+            <code>capabilities(7)</code> 原文明确警告开发者：<em>"Don't choose CAP_SYS_ADMIN if you can possibly avoid it! It can plausibly be called 'the new root'."</em> 由于早期内核把大量互不相关的管理接口都塞进了该能力，拥有它几乎等同于拥有宿主机 root 权限，因此标准容器默认将其从 Bounding/Effective/Permitted 全部移除。
+          </p>
+          <p style="font-size:13px; font-weight:700; margin-bottom:6px;">根据 <code>capabilities(7)</code>，它允许的关键操作包括：</p>
+          <ul style="font-size:13px; padding-left:18px; margin-bottom:0;">
+            <li><strong>文件系统与挂载</strong>：<code>mount(2)</code>、<code>umount(2)</code>、<code>pivot_root(2)</code>、<code>quotactl(2)</code>、<code>swapon(2)</code>/<code>swapoff(2)</code>、特权文件系统/块设备 <code>ioctl</code>、<code>trusted.*</code> 与 <code>security.*</code> 扩展属性。</li>
+            <li><strong>Namespace 与系统标识</strong>：使用 <code>CLONE_NEW*</code> 在 <code>clone(2)</code> / <code>unshare(2)</code> 中创建除 User Namespace 外的各类新命名空间；调用 <code>setns(2)</code> 加入其他命名空间；<code>sethostname(2)</code> / <code>setdomainname(2)</code>。</li>
+            <li><strong>Seccomp 与调试绕过</strong>：在未设置 <code>no_new_privs</code> 时安装 <code>seccomp(2)</code> 过滤器；使用 <code>ptrace(PTRACE_SECCOMP_GET_FILTER)</code> 或 <code>PTRACE_O_SUSPEND_SECCOMP</code> <strong>挂起目标的 Seccomp 保护</strong>！</li>
+            <li><strong>资源/IPC/设备控制</strong>：突破 <code>RLIMIT_NPROC</code> 与全局 <code>/proc/sys/fs/file-max</code>；对任意 System V IPC 执行 <code>IPC_SET</code> / <code>IPC_RMID</code>；修改 device cgroup 规则；<code>fanotify_init(2)</code>；<code>TIOCSTI</code> 向其他终端注入按键字符；<code>madvise(MADV_HWPOISON)</code>；<code>KEYCTL_CHOWN/SETPERM</code>；设备驱动管理及写 <code>/proc/[pid]/autogroup</code>。</li>
+            <li><strong>历史拆分出的子能力（仍向后兼容包含在 <code>CAP_SYS_ADMIN</code> 中）</strong>：<code>CAP_SYSLOG</code> (2.6.37)、<code>CAP_BPF</code> (5.8)、<code>CAP_PERFMON</code> (5.8)、<code>CAP_CHECKPOINT_RESTORE</code> (5.9) —— 内核优先推荐授予这些更弱的专用能力。</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-top: 4px solid #d97706;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h4 style="margin:0; font-size:16px; color:#92400e;"><code>CAP_NET_ADMIN</code> (Bit 12)</h4>
+            <span class="badge badge-amber">网络栈管理 · 按需授予</span>
+          </div>
+          <p style="font-size:13.5px;">
+            作用域严格限定在<strong>当前进程所属的 Network Namespace 的网络管理操作</strong>内。容器默认也不开启（普通应用不需要改网卡或防火墙），但 CNI 插件、Sidecar 代理（如 Istio <code>istio-init</code> 配 iptables）、VPN 或网络排障容器通常会显式加上 <code>--cap-add=NET_ADMIN</code>。
+          </p>
+          <p style="font-size:13px; font-weight:700; margin-bottom:6px;">根据 <code>capabilities(7)</code>，它精确包含以下网络操作：</p>
+          <ul style="font-size:13px; padding-left:18px; margin-bottom:0;">
+            <li><strong>网络接口配置</strong>：启停接口（UP/DOWN）、配置 IP 地址、修改 MAC 地址或 MTU、创建 veth/bridge/tun 等虚拟网卡（如 <code>ip link</code> / <code>ip addr</code>）。</li>
+            <li><strong>防火墙与包过滤</strong>：管理 IP 防火墙规则、NAT/地址伪装（masquerading）和流量记账（如 <code>iptables</code> / <code>nftables</code>）。</li>
+            <li><strong>路由表管理</strong>：增删改内核路由表与策略路由（<code>ip route</code> / <code>ip rule</code>）。</li>
+            <li><strong>透明代理与特殊套接口选项</strong>：绑定任意地址做透明代理（transparent proxying）；设置 IP TOS；清除网卡驱动统计信息；开启混杂模式（promiscuous mode）；启用多播（multicasting）。</li>
+            <li><strong><code>setsockopt(2)</code> 特权选项</strong>：设置 <code>SO_DEBUG</code>、<code>SO_MARK</code>、<code>SO_PRIORITY</code>（超出 0..6 范围的优先级）、<code>SO_RCVBUFFORCE</code> 与 <code>SO_SNDBUFFORCE</code>（突破 <code>rmem_max/wmem_max</code> 上限）。</li>
+          </ul>
+          <div class="callout callout-info" style="margin-top:12px; margin-bottom:0; font-size:12.5px;">
+            <strong>易混淆网络能力对比：</strong><br/>
+            • <code>CAP_NET_BIND_SERVICE</code> (10)：仅允许绑定 &lt; 1024 特权端口（OCI 默认保留）。<br/>
+            • <code>CAP_NET_RAW</code> (13)：使用 RAW / PACKET 套接字（如传统 <code>ping</code>、抓包、构造自定义包，存在 ARP/DNS 欺骗风险）。<br/>
+            • <code>CAP_NET_BROADCAST</code> (11)：已废弃/未使用（Unused）。
+          </div>
+        </div>
+      </div>
+
+      <h3 id="cap-all">1.5 全部 41 项 Capabilities 分类速查（Linux 0..40）</h3>
+      <p>
+        为确保知识覆盖全面，下表按功能域整理了 <code>capabilities(7)</code> 与本机 <code>&lt;linux/capability.h&gt;</code> 定义的全部 41 项能力（<code>CAP_LAST_CAP = 40</code>）：
+      </p>
+
+      <details open>
+        <summary>点击折叠 / 展开：41 项 Linux Capabilities 完整分组索引</summary>
+        <div style="margin-bottom:10px;">
+          <input type="text" id="cap-filter" placeholder="输入能力名或关键字过滤（如 SYS_ADMIN、BPF、ptrace、chown）..." style="width:100%;" oninput="filterCapsTable()" />
+        </div>
+        <div class="table-wrap" style="margin:0;">
+          <table id="caps-table">
+            <thead>
+              <tr>
+                <th>Bit</th>
+                <th>能力名称</th>
+                <th>功能域</th>
+                <th>核心允许的操作（依据 <code>capabilities(7)</code>）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>0</td><td><code>CAP_CHOWN</code></td><td>文件/DAC</td><td>任意修改文件 UID 和 GID（<code>chown(2)</code>）。</td></tr>
+              <tr><td>1</td><td><code>CAP_DAC_OVERRIDE</code></td><td>文件/DAC</td><td>绕过文件读、写、执行自主访问控制（DAC）权限检查。</td></tr>
+              <tr><td>2</td><td><code>CAP_DAC_READ_SEARCH</code></td><td>文件/DAC</td><td>绕过文件读及目录读/执行检查；调用 <code>open_by_handle_at(2)</code> 与 <code>linkat(AT_EMPTY_PATH)</code>。</td></tr>
+              <tr><td>3</td><td><code>CAP_FOWNER</code></td><td>文件/DAC</td><td>绕过需 fsuid 匹配文件属主的检查（如 <code>chmod</code>、<code>utime</code>）；设 inode flags、ACL、忽略 sticky bit、<code>O_NOATIME</code>。</td></tr>
+              <tr><td>4</td><td><code>CAP_FSETID</code></td><td>文件/DAC</td><td>修改文件时不清除 setuid/setgid 位；允许给非所属组的目录/文件设 setgid 位。</td></tr>
+              <tr><td>5</td><td><code>CAP_KILL</code></td><td>进程/信号</td><td>绕过发送信号的属主检查（<code>kill(2)</code>、<code>ioctl(KDSIGACCEPT)</code>）。<em>(OCI 默认保留)</em></td></tr>
+              <tr><td>6</td><td><code>CAP_SETGID</code></td><td>身份凭据</td><td>任意改 GID 与附加组；伪造 UNIX socket 凭据 GID；写 userns 的 gid_map。</td></tr>
+              <tr><td>7</td><td><code>CAP_SETUID</code></td><td>身份凭据</td><td>任意改 UID（<code>setuid</code>/<code>setresuid</code> 等）；伪造 UNIX socket 凭据 UID；写 userns 的 uid_map。</td></tr>
+              <tr><td>8</td><td><code>CAP_SETPCAP</code></td><td>能力管理</td><td>将 <code>CapBnd</code> 中能力加入 <code>CapInh</code>；从 <code>CapBnd</code> 移除能力；修改 <code>securebits</code>。</td></tr>
+              <tr><td>9</td><td><code>CAP_LINUX_IMMUTABLE</code></td><td>文件属性</td><td>设置 <code>FS_APPEND_FL</code>（只追加）与 <code>FS_IMMUTABLE_FL</code>（不可变）inode 标志。</td></tr>
+              <tr><td>10</td><td><code>CAP_NET_BIND_SERVICE</code></td><td>网络</td><td>绑定小于 1024 的特权端口。<em>(OCI 默认保留)</em></td></tr>
+              <tr><td>11</td><td><code>CAP_NET_BROADCAST</code></td><td>网络</td><td>（未使用 Unused）原用于 socket 广播与多播监听。</td></tr>
+              <tr><td>12</td><td><code>CAP_NET_ADMIN</code></td><td>网络</td><td>网卡配置、防火墙/NAT、路由表、透明代理、混杂模式、多播及特权 <code>setsockopt</code>。</td></tr>
+              <tr><td>13</td><td><code>CAP_NET_RAW</code></td><td>网络</td><td>使用 RAW 与 PACKET socket；绑定任意地址透明代理。</td></tr>
+              <tr><td>14</td><td><code>CAP_IPC_LOCK</code></td><td>内存/IPC</td><td>锁定内存不换出（<code>mlock</code>、<code>mlockall</code>、<code>mmap(MAP_LOCKED)</code>、<code>shmctl</code>）。</td></tr>
+              <tr><td>15</td><td><code>CAP_IPC_OWNER</code></td><td>内存/IPC</td><td>绕过 System V IPC 对象的权限检查。</td></tr>
+              <tr><td>16</td><td><code>CAP_SYS_MODULE</code></td><td>内核/硬件</td><td>加载和卸载内核模块（<code>init_module(2)</code>、<code>delete_module(2)</code>）。极高危！</td></tr>
+              <tr><td>17</td><td><code>CAP_SYS_RAWIO</code></td><td>内核/硬件</td><td>I/O 端口（<code>iopl</code>/<code>ioperm</code>）、<code>/dev/mem</code>、<code>/dev/kmem</code>、<code>/proc/kcore</code>、MSR、<code>mmap_min_addr</code> 等裸硬件访问。</td></tr>
+              <tr><td>18</td><td><code>CAP_SYS_CHROOT</code></td><td>文件系统</td><td>调用 <code>chroot(2)</code>；用 <code>setns(2)</code> 切换 mount namespace。</td></tr>
+              <tr><td>19</td><td><code>CAP_SYS_PTRACE</code></td><td>进程/调试</td><td>对任意进程 <code>ptrace(2)</code>、<code>process_vm_readv/writev(2)</code>、<code>kcmp(2)</code>、<code>get_robust_list(2)</code>。</td></tr>
+              <tr><td>20</td><td><code>CAP_SYS_PACCT</code></td><td>系统管理</td><td>启用/禁用进程记账 <code>acct(2)</code>。</td></tr>
+              <tr><td>21</td><td><code>CAP_SYS_ADMIN</code></td><td>系统管理</td><td>过载上帝能力：mount/pivot_root、多数 namespace、seccomp 无 nnp 安装、ptrace 挂起 seccomp 等。</td></tr>
+              <tr><td>22</td><td><code>CAP_SYS_BOOT</code></td><td>内核/硬件</td><td>调用 <code>reboot(2)</code> 与 <code>kexec_load(2)</code>（热加载新内核）。</td></tr>
+              <tr><td>23</td><td><code>CAP_SYS_NICE</code></td><td>调度/资源</td><td>调高优先级/降 nice 值；为任意进程设实时调度策略、CPU 亲和性、I/O 优先级、NUMA 迁移。</td></tr>
+              <tr><td>24</td><td><code>CAP_SYS_RESOURCE</code></td><td>调度/资源</td><td>突破硬 <code>setrlimit(2)</code>、<code>RLIMIT_NPROC</code>、管道/消息队列/disk quota 限制、降低 <code>oom_score_adj</code>。</td></tr>
+              <tr><td>25</td><td><code>CAP_SYS_TIME</code></td><td>系统时间</td><td>修改系统时钟（<code>settimeofday</code>、<code>adjtimex</code>）与硬件 RTC 时钟。</td></tr>
+              <tr><td>26</td><td><code>CAP_SYS_TTY_CONFIG</code></td><td>终端设备</td><td>调用 <code>vhangup(2)</code> 及虚拟终端特权 <code>ioctl</code>。</td></tr>
+              <tr><td>27</td><td><code>CAP_MKNOD</code></td><td>文件/设备</td><td>调用 <code>mknod(2)</code> 创建字符/块特殊设备文件。</td></tr>
+              <tr><td>28</td><td><code>CAP_LEASE</code></td><td>文件锁</td><td>在任意文件上建立文件租约（<code>fcntl(F_SETLEASE)</code>，2.4+）。</td></tr>
+              <tr><td>29</td><td><code>CAP_AUDIT_WRITE</code></td><td>审计</td><td>向内核审计日志写入记录（2.6.11+）。<em>(OCI 默认保留)</em></td></tr>
+              <tr><td>30</td><td><code>CAP_AUDIT_CONTROL</code></td><td>审计</td><td>启停内核审计、增删审计过滤规则（2.6.11+）。</td></tr>
+              <tr><td>31</td><td><code>CAP_SETFCAP</code></td><td>能力管理</td><td>为可执行文件设置任意文件能力（<code>security.capability</code>，2.6.24+）。</td></tr>
+              <tr><td>32</td><td><code>CAP_MAC_OVERRIDE</code></td><td>强制访问控制</td><td>绕过 Smack LSM 强制访问控制（2.6.25+）。</td></tr>
+              <tr><td>33</td><td><code>CAP_MAC_ADMIN</code></td><td>强制访问控制</td><td>配置 Smack LSM 规则或状态（2.6.25+）。</td></tr>
+              <tr><td>34</td><td><code>CAP_SYSLOG</code></td><td>审计/日志</td><td>执行特权 <code>syslog(2)</code> 操作；当 <code>kptr_restrict=1</code> 时读取 <code>/proc</code> 内核地址（2.6.37+）。</td></tr>
+              <tr><td>35</td><td><code>CAP_WAKE_ALARM</code></td><td>电源/时钟</td><td>设置能唤醒休眠系统的定时器（<code>CLOCK_REALTIME_ALARM</code> 等，3.0+）。</td></tr>
+              <tr><td>36</td><td><code>CAP_BLOCK_SUSPEND</code></td><td>电源/时钟</td><td>阻止系统挂起（<code>EPOLLWAKEUP</code>、<code>/proc/sys/wake_lock</code>，3.5+）。</td></tr>
+              <tr><td>37</td><td><code>CAP_AUDIT_READ</code></td><td>审计</td><td>通过 multicast netlink socket 读取审计日志（3.16+）。</td></tr>
+              <tr><td>38</td><td><code>CAP_PERFMON</code></td><td>现代拆分能力</td><td>从 <code>CAP_SYS_ADMIN</code> 拆出：调用 <code>perf_event_open(2)</code> 及性能监控类 BPF 操作（5.8+）。</td></tr>
+              <tr><td>39</td><td><code>CAP_BPF</code></td><td>现代拆分能力</td><td>从 <code>CAP_SYS_ADMIN</code> 拆出：执行特权 <code>bpf(2)</code> 操作（5.8+）。</td></tr>
+              <tr><td>40</td><td><code>CAP_CHECKPOINT_RESTORE</code></td><td>现代拆分能力</td><td>从 <code>CAP_SYS_ADMIN</code> 拆出：写 <code>ns_last_pid</code>、<code>clone3(set_tid)</code>、读他进程 <code>/proc/[pid]/map_files</code>（5.9+）。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <h3 id="cap-userns">1.6 Capabilities 与 User Namespace 的交互（Rootless 容器基石）</h3>
+      <p>
+        在 L2 中提到：<strong>从 Linux 3.8 起，创建 User Namespace（<code>CLONE_NEWUSER</code>）不需要任何 Capability</strong>。进程创建并进入新的 User Namespace 后，它在该新 User Namespace 内获得完整的 Capabilities（全 1），但这些权限<strong>仅对属于该 User Namespace（或其子孙）管理的资源有效</strong>，对宿主机初始命名空间（<code>init_user_ns</code>）的资源没有任何特权！
+      </p>
+      <ul>
+        <li>在新建 User Namespace 内执行 <code>unshare --mount</code>、<code>mount -t tmpfs</code> 是允许的（因为它在自己的 userns 中拥有 <code>CAP_SYS_ADMIN</code>），但不能在宿主挂载树里挂载块设备。</li>
+        <li>在该 User Namespace 内通过 <code>setcap</code> 写入的文件能力会自动升级为 <code>VFS_CAP_REVISION_3</code>，记录该 userns 的根 UID，避免把特权泄露给宿主上的普通用户进程。</li>
+      </ul>
+    </section>
+
+    <!-- Section 2 -->
+    <section id="seccomp-intro">
+      <h2>2. seccomp(2) 核心机制</h2>
+      <p>
+        <strong>Seccomp（Secure Computing）</strong>最早用于在只允许读写计算沙箱中彻底封锁系统调用；从 Linux 3.5 起引入 <strong>Seccomp-BPF（filter mode）</strong>，并在 Linux 3.17 提供统一的 <code>seccomp(2)</code> 系统调用（功能上覆盖并扩展了更早的 <code>prctl(PR_SET_SECCOMP, ...)</code>）：
+      </p>
+      <pre><code><span class="c-kw">#include</span> &lt;linux/seccomp.h&gt;
+<span class="c-kw">int</span> seccomp(<span class="c-kw">unsigned int</span> operation, <span class="c-kw">unsigned int</span> flags, <span class="c-kw">void</span> *args);</code></pre>
+
+      <h3 id="seccomp-modes">2.1 两种工作模式与四个 <code>operation</code></h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Operation 常量</th>
+              <th>对应模式 / 作用</th>
+              <th>参数要求与行为细节</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>SECCOMP_SET_MODE_STRICT</code></td>
+              <td>严格模式（<code>Seccomp: 1</code>）</td>
+              <td><code>flags=0, args=NULL</code>。线程<strong>只能调用 4 个系统调用</strong>：<code>read(2)</code>、<code>write(2)</code>、<code>_exit(2)</code>（注意：不是 <code>exit_group(2)</code>！）和 <code>sigreturn(2)</code>。调用其他任何 syscall 立即触发 <code>SIGKILL</code>。<br/><span style="color:#b45309; font-size:12.5px;">陷阱提示：线程虽不能调用 <code>sigprocmask</code>，但可用 <code>sigreturn</code> 屏蔽除 <code>SIGKILL</code>/<code>SIGSTOP</code> 外的所有信号，因此 <code>alarm()</code> 无法可靠超时杀死严格模式进程，必须用 <code>SIGKILL</code> 或 <code>RLIMIT_CPU</code> 硬限制。</span></td>
+            </tr>
+            <tr>
+              <td><code>SECCOMP_SET_MODE_FILTER</code></td>
+              <td>过滤模式（<code>Seccomp: 2</code>）</td>
+              <td><code>args</code> 指向 <code>struct sock_fprog</code>（一组 cBPF 字节码）。可基于系统调用号、架构及前 6 个参数任意过滤。若 <code>fork</code>/<code>clone</code> 被允许，子进程自动继承相同过滤器树；若 <code>execve</code> 被允许，过滤器跨 <code>execve</code> 保留。</td>
+            </tr>
+            <tr>
+              <td><code>SECCOMP_GET_ACTION_AVAIL</code></td>
+              <td>探测动作支持（4.14+）</td>
+              <td><code>flags=0</code>，<code>args</code> 指向 32 位 <code>SECCOMP_RET_*</code> 动作值。支持返回 0，不支持返回 <code>EOPNOTSUPP</code>。<strong>强烈建议探测新动作</strong>，因为内核遇到不认识的返回动作会直接当作 <code>SECCOMP_RET_KILL_PROCESS</code> 处理！</td>
+            </tr>
+            <tr>
+              <td><code>SECCOMP_GET_NOTIF_SIZES</code></td>
+              <td>查询用户态通知结构体大小（5.0+）</td>
+              <td>查询 <code>seccomp_notif</code>、<code>seccomp_notif_resp</code>、<code>seccomp_data</code> 尺寸以支持前后向兼容（用于 <code>USER_NOTIF</code> 机制）。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p><strong><code>SECCOMP_SET_MODE_FILTER</code> 支持的 <code>flags</code>：</strong></p>
+      <ul>
+        <li><code>SECCOMP_FILTER_FLAG_TSYNC</code>：挂接新过滤器时，同步把同进程内<strong>所有其他线程</strong>挂到相同的 filter tree（注意：两个独立 <code>seccomp()</code> 调用挂入内容相同的 filter 仍算不同的 tree）。若有线程处于严格模式或已经分叉挂过其他 filter，调用失败并返回首个冲突线程的 kernel TID（不再返回 -1）。</li>
+        <li><code>SECCOMP_FILTER_FLAG_LOG</code>（4.14+）：要求对除 <code>SECCOMP_RET_ALLOW</code> 外的所有返回动作记录日志（受 <code>/proc/sys/kernel/seccomp/actions_logged</code> 管控）。</li>
+        <li><code>SECCOMP_FILTER_FLAG_SPEC_ALLOW</code>（4.17+）：关闭针对 Speculative Store Bypass（幽灵类旁路攻击）的内核缓解措施（换取性能）。</li>
+        <li><code>SECCOMP_FILTER_FLAG_NEW_LISTENER</code>（5.0+）：返回一个新的文件描述符作为用户态通知监听器（配合 <code>SECCOMP_RET_USER_NOTIF</code> 使用）。</li>
+      </ul>
+
+      <h3 id="seccomp-nnp">2.2 为什么必须理解 <code>no_new_privs</code>（<code>PR_SET_NO_NEW_PRIVS</code>）？</h3>
+      <div class="callout callout-danger">
+        <span class="callout-title">核心门槛规则：无权限进程想装 Seccomp Filter，必须先设 <code>no_new_privs</code></span>
+        <p style="margin-bottom:6px;">
+          调用 <code>seccomp(SECCOMP_SET_MODE_FILTER, ...)</code> 时，内核强制检查当前线程必须满足以下条件之一，否则失败返回 <code>EACCES</code>：
+        </p>
+        <ol style="margin-bottom:0;">
+          <li>当前线程在其所在 User Namespace 中拥有 <code>CAP_SYS_ADMIN</code> 能力；<strong>或者</strong></li>
+          <li>当前线程（或其祖先）已经设置了 <code>no_new_privs</code> 标志位：<code>prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)</code>。</li>
+        </ol>
+      </div>
+
+      <p><strong>如果不设 <code>no_new_privs</code> 会发生什么提权漏洞？（<code>seccomp(2)</code> 官方经典反例）</strong></p>
+      <div class="diagram-box">
+        <svg viewBox="0 0 820 155" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">
+          <defs>
+            <marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#b91c1c"/>
+            </marker>
+          </defs>
+          <rect x="10" y="20" width="180" height="90" rx="8" fill="#fef2f2" stroke="#dc2626"/>
+          <text x="100" y="45" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#7f1d1d">1. 恶意非特权进程</text>
+          <text x="100" y="66" text-anchor="middle" font-size="11.5" fill="#334155">装入恶意 Seccomp 规则：</text>
+          <text x="100" y="84" text-anchor="middle" font-size="11" fill="#b91c1c">拦截 setuid(非0) → 假装成功返回 0</text>
+
+          <line x1="190" y1="65" x2="225" y2="65" stroke="#b91c1c" stroke-width="1.5" marker-end="url(#arrow2)"/>
+
+          <rect x="228" y="20" width="185" height="90" rx="8" fill="#fef2f2" stroke="#dc2626"/>
+          <text x="320" y="45" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#7f1d1d">2. execve(setuid-root)</text>
+          <text x="320" y="66" text-anchor="middle" font-size="11.5" fill="#334155">启动如 sudo/su 等特权程序</text>
+          <text x="320" y="84" text-anchor="middle" font-size="11" fill="#334155">程序获得 euid=0，且继承了过滤器</text>
+
+          <line x1="413" y1="65" x2="448" y2="65" stroke="#b91c1c" stroke-width="1.5" marker-end="url(#arrow2)"/>
+
+          <rect x="451" y="20" width="180" height="90" rx="8" fill="#fef2f2" stroke="#dc2626"/>
+          <text x="541" y="45" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#7f1d1d">3. 特权程序尝试降权</text>
+          <text x="541" y="66" text-anchor="middle" font-size="11.5" fill="#334155">调用 setuid(1000) 再执行</text>
+          <text x="541" y="84" text-anchor="middle" font-size="11" fill="#b91c1c">用户命令 → 被过滤器截胡返回 0</text>
+
+          <line x1="631" y1="65" x2="666" y2="65" stroke="#b91c1c" stroke-width="1.5" marker-end="url(#arrow2)"/>
+
+          <rect x="669" y="20" width="140" height="90" rx="8" fill="#7f1d1d" stroke="#7f1d1d"/>
+          <text x="739" y="48" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#ffffff">4. 提权成功！</text>
+          <text x="739" y="70" text-anchor="middle" font-size="11" fill="#fecaca">程序以为自己已降权，</text>
+          <text x="739" y="88" text-anchor="middle" font-size="11" fill="#fecaca">实则仍保留 root 身份</text>
+
+          <text x="410" y="140" text-anchor="middle" font-size="12" fill="#0f766e" font-weight="bold">解法：no_new_privs=1 保证后续所有 execve() 永远不能通过 suid/sgid 或 file capabilities 获得任何新特权（且不可逆！）</text>
+        </svg>
+        <div class="diagram-caption">图 2-1：<code>no_new_privs</code> 防止“恶意 Seccomp 劫持 setuid 程序降权逻辑”的原理</div>
+      </div>
+
+      <p><strong><code>no_new_privs</code> 的精确语义（注意与 Capabilities 的区别）：</strong></p>
+      <ul>
+        <li>一旦通过 <code>prctl(PR_SET_NO_NEW_PRIVS, 1)</code> 打开，<strong>终身不可关闭</strong>，跨 <code>fork()</code> 继承并跨 <code>execve()</code> 保留（可在 <code>/proc/[pid]/status</code> 中观察到 <code>NoNewPrivs: 1</code>）。</li>
+        <li>它<strong>不会剥夺进程当前已有的 Capabilities</strong>，而是承诺“未来无论 <code>execve</code> 什么程序，都忽略其 <code>set-user-ID</code>、<code>set-group-ID</code> 位和 File Capabilities”，也不会因为 LSM（如 SELinux）策略转换获得更高权限。</li>
+        <li>正因为容器运行时希望彻底锁死提权路径并合法安装 Seccomp Filter，OCI <code>runc spec</code> 默认在 <code>process.noNewPrivileges</code> 中设为 <code>true</code>。</li>
+      </ul>
+
+      <h3 id="seccomp-filter">2.3 BPF Filter 结构、<code>seccomp_data</code> 与架构陷阱</h3>
+      <p>
+        Seccomp Filter 使用<strong>经典 BPF（cBPF，而非 eBPF）</strong>指令数组（<code>struct sock_fprog</code> / <code>struct sock_filter</code>）。本周无需手写汇编级 BPF 指令（实际运行时如 Docker/runc 使用 <code>libseccomp</code> 库将人类可读规则编译成 cBPF），但必须理解过滤器看到的输入数据结构与安全陷阱：
+      </p>
+      <pre><code><span class="c-kw">struct</span> seccomp_data {
+    <span class="c-kw">int</span>   nr;                  <span class="c-cmt">/* 系统调用号 */</span>
+    __u32 arch;                <span class="c-cmt">/* 调用约定架构: AUDIT_ARCH_* (如 AUDIT_ARCH_X86_64 = 0xC000003E) */</span>
+    __u64 instruction_pointer; <span class="c-cmt">/* 发起 syscall 时的指令指针 RIP */</span>
+    __u64 args[<span class="c-num">6</span>];             <span class="c-cmt">/* 最多 6 个系统调用参数，无论 32/64 位架构均按 64 位存储 */</span>
+};</code></pre>
+
+      <div class="callout callout-warn">
+        <span class="callout-title">seccomp(2) 明确指出的五大 Caveats（过滤策略踩坑指南）</span>
+        <ol style="margin-bottom:0;">
+          <li><strong>必须校验 <code>arch</code> + 防范 x32 ABI 绕过</strong>：同一台 x86_64 宿主机能跑 x86-64、i386（32位兼容，syscall 号完全不同！）和 x32 ABI。其中 x32 与 x86-64 共用 <code>AUDIT_ARCH_X86_64</code>，仅靠 <code>nr</code> 中的第 30 位掩码 <code>__X32_SYSCALL_BIT</code> (<code>0x40000000</code>) 区分！如果黑名单只拦截 <code>nr == 101</code>（<code>ptrace</code>）而没检查 <code>arch</code> 或没拦截 <code>__X32_SYSCALL_BIT</code>，攻击者可设置该比特位直接绕过黑名单。</li>
+          <li><strong>强烈推荐白名单（Allow-list）而非黑名单（Deny-list）</strong>：内核每个版本都可能新增危险系统调用，或通过新标志位（flag）暴露新功能。白名单默认拒绝未知调用（这也是 Docker/containerd 默认 seccomp profile 只放行 ~300 个常用调用、其余默认返回 <code>EPERM</code> 的原因）。</li>
+          <li><strong>参数截断（Truncation）问题</strong>：<code>seccomp_data.args[i]</code> 保存完整 64 位寄存器值，但很多内核系统调用（或 compat 32 位调用）在进入处理函数时会把参数静默截断为 32 位 <code>int</code>。若你的 BPF 规则只用 64 位比较，攻击者把高 32 位填垃圾值就能绕过参数过滤！</li>
+          <li><strong>vDSO 绕过</strong>：<code>clock_gettime(2)</code>、<code>gettimeofday(2)</code>、<code>time(2)</code> 等常见调用在许多架构上由内核映射到用户态 <code>vDSO</code> 直接执行，根本不走 <code>syscall</code> 指令，因此 Seccomp 过滤不到它们（除非降级走真 syscall）。</li>
+          <li><strong>glibc wrapper 与内核真系统调用不一一对应</strong>：应用程序调用的 C 函数并非同名内核 syscall。例如 <code>fork()</code> 实际调用 <code>clone()</code>；<code>exit()</code> 实际调用 <code>exit_group()</code>；从 glibc 2.26 起 <code>open()</code> 实际调用 <code>openat()</code>。写规则或排查 deny 时必须看真实的 syscall 名（如用 <code>strace</code> 确认）。</li>
+        </ol>
+      </div>
+
+      <p><strong>过滤器长度限制与多过滤器叠加规则：</strong></p>
+      <ul>
+        <li>单个 BPF 过滤程序最多 <code>BPF_MAXINSNS</code>（<strong>4096</strong>）条指令；一个线程路径上串联的所有过滤器总长度不超过 <code>MAX_INSNS_PER_PATH</code>（<strong>32768</strong> 条，且每增加一个已有过滤器额外扣减 4 条开销）。仅支持 4 字节字加载 <code>BPF_W</code>，不支持半字 <code>BPF_H</code> 或字节 <code>BPF_B</code>。</li>
+        <li><strong>多过滤器执行顺序</strong>：按安装的<strong>逆序（最近安装的先执行）</strong>依次运行，且<strong>所有已挂接的过滤器都会被完整执行</strong>（即使先执行的已经返回 <code>KILL</code> 也不会短路）。最终生效结果是所有过滤器返回值中<strong>优先级最高（最严格、最小有符号 32 位值）</strong>的那个（如果多个返回相同的最高优先级动作，取最先见到的那个及其 <code>SECCOMP_RET_DATA</code>）。</li>
+      </ul>
+
+      <h3 id="seccomp-actions">2.4 返回动作（<code>SECCOMP_RET_*</code>）与优先级全表</h3>
+      <p>
+        每个 Seccomp BPF 过滤器必须返回一个 <strong>32 位无符号整数</strong>：
+        高 16 位（掩码 <code>SECCOMP_RET_ACTION_FULL = 0xffff0000U</code>）表示<strong>动作（Action）</strong>；
+        低 16 位（掩码 <code>SECCOMP_RET_DATA = 0x0000ffffU</code>）表示附加<strong>数据（Data）</strong>，例如 errno 错误码或传递信号的信息。
+      </p>
+      <p>
+        在 Linux 内核 <code>&lt;linux/seccomp.h&gt;</code> 中，动作编码按<strong>有符号 32 位整数从小到大（从最严格到最宽松）</strong>排列，内核只需对多过滤器结果做一次 <code>min_t()</code> 即可自动选出最严格的动作（注意 <code>0x80000000U</code> 作为有符号数是负数 <code>-2147483648</code>，所以排第一！）：
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>优先级</th>
+              <th>动作常量（<code>&lt;linux/seccomp.h&gt;</code>）</th>
+              <th>高16位十六进制</th>
+              <th>引入版本</th>
+              <th>执行语义与容器/沙箱用途</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge badge-red">1 (最高)</span></td>
+              <td><code>SECCOMP_RET_KILL_PROCESS</code></td>
+              <td><code>0x80000000U</code></td>
+              <td>Linux 4.14</td>
+              <td><strong>不执行系统调用，立即杀死整个进程（线程组内所有线程）并生成 core dump</strong>，父进程 <code>waitpid</code> 看到被 <code>SIGSYS</code> 终止（不可被注册的 SIGSYS handler 捕获）。<em>任何未知动作值也会被当作它处理。</em></td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-red">2</span></td>
+              <td><code>SECCOMP_RET_KILL_THREAD</code><br/>（别名 <code>SECCOMP_RET_KILL</code>）</td>
+              <td><code>0x00000000U</code></td>
+              <td>Linux 3.5</td>
+              <td><strong>不执行系统调用，仅杀死触发调用的单个线程</strong>（4.11 起单线程进程会 core dump）。注意在多线程进程中使用它可能把共享状态撕裂成永久损坏状态，现代策略优先用 <code>KILL_PROCESS</code>。</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-amber">3</span></td>
+              <td><code>SECCOMP_RET_TRAP</code></td>
+              <td><code>0x00030000U</code></td>
+              <td>Linux 3.5</td>
+              <td><strong>不执行系统调用，向触发线程发送 <code>SIGSYS</code></strong>。可在进程内安装信号处理器捕获：<code>siginfo_t</code> 会填充 <code>si_code=SYS_SECCOMP</code>、<code>si_syscall</code>、<code>si_arch</code>、<code>si_call_addr</code> 与 <code>si_errno=SECCOMP_RET_DATA</code>。常用于进程内仿真或优雅降级。</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-amber">4</span></td>
+              <td><code>SECCOMP_RET_ERRNO</code></td>
+              <td><code>0x00050000U</code></td>
+              <td>Linux 3.5</td>
+              <td><strong>不执行系统调用，直接把低 16 位 <code>SECCOMP_RET_DATA</code> 作为 <code>errno</code> 返回用户态</strong>（例如 <code>EPERM=1</code> 或 <code>ENOSYS=38</code>）。<strong>这是 Docker / OCI / runc 默认安全策略（<code>SCMP_ACT_ERRNO</code>）最常用的拒绝动作</strong>——温和报错而非直接崩溃进程。</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-purple">5</span></td>
+              <td><code>SECCOMP_RET_USER_NOTIF</code></td>
+              <td><code>0x7fc00000U</code></td>
+              <td>Linux 5.0</td>
+              <td><strong>暂停当前系统调用，通过监听器 fd 转发给用户态监管进程（Supervisor）处理</strong>。监管进程可代为模拟返回值或注入 fd（<code>SECCOMP_IOCTL_NOTIF_ADDFD</code>）。<br/><span style="color:#b91c1c; font-size:12px;">⚠ 警告：内核明确指出若用 <code>SECCOMP_USER_NOTIF_FLAG_CONTINUE</code> 放行原调用存在固有的指针参数 <strong>TOCTOU 竞态漏洞</strong>，不能用来实现安全拦截策略！</span></td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-blue">6</span></td>
+              <td><code>SECCOMP_RET_TRACE</code></td>
+              <td><code>0x7ff00000U</code></td>
+              <td>Linux 3.5</td>
+              <td><strong>在执行系统调用前通知 <code>ptrace(2)</code> 调试器</strong>（需设 <code>PTRACE_O_TRACESECCOMP</code>）。调试器可通过把 syscall 号改成 <code>-1</code> 跳过调用并伪造返回值。若没有 tracer 挂载，调用不执行并直接返回 <code>ENOSYS</code>。</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-teal">7</span></td>
+              <td><code>SECCOMP_RET_LOG</code></td>
+              <td><code>0x7ffc0000U</code></td>
+              <td>Linux 4.14</td>
+              <td><strong>先记录审计日志，然后照常放行执行该系统调用</strong>（是否真正落盘受 <code>/proc/sys/kernel/seccomp/actions_logged</code> 约束）。非常适合灰度上线新规则或采集应用所需 syscall 白名单。</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-teal">8 (最低)</span></td>
+              <td><code>SECCOMP_RET_ALLOW</code></td>
+              <td><code>0x7fff0000U</code></td>
+              <td>Linux 3.5</td>
+              <td><strong>直接允许系统调用正常执行</strong>，且永远不会记录审计日志。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Interactive Seccomp Precedence Tester -->
+      <div class="interactive-panel">
+        <div class="interactive-header">
+          <h4>交互式推演器：多 Seccomp Filter 叠加与优先级仲裁（<code>min_t</code>）</h4>
+        </div>
+        <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
+          假设一个容器先挂接了“运行时默认 Filter 1”，进程启动后自身又叠加挂接了“应用自加固 Filter 2”。选择两层对同一 syscall 的返回值，观察执行顺序与最终生效动作：
+        </p>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="toggle-group">
+            <div class="toggle-group-title">Filter 1（先安装，例如 OCI/Docker 默认策略）</div>
+            <select id="sec-f1" style="width:100%;" onchange="updateSeccompSim()">
+              <option value="0">SECCOMP_RET_KILL_PROCESS (0x80000000)</option>
+              <option value="1">SECCOMP_RET_KILL_THREAD (0x00000000)</option>
+              <option value="2">SECCOMP_RET_TRAP (0x00030000)</option>
+              <option value="3" selected>SECCOMP_RET_ERRNO | EPERM (0x00050001)</option>
+              <option value="4">SECCOMP_RET_USER_NOTIF (0x7fc00000)</option>
+              <option value="5">SECCOMP_RET_TRACE (0x7ff00000)</option>
+              <option value="6">SECCOMP_RET_LOG (0x7ffc0000)</option>
+              <option value="7">SECCOMP_RET_ALLOW (0x7fff0000)</option>
+            </select>
+          </div>
+          <div class="toggle-group">
+            <div class="toggle-group-title">Filter 2（后安装，例如应用自身加固策略）</div>
+            <select id="sec-f2" style="width:100%;" onchange="updateSeccompSim()">
+              <option value="0">SECCOMP_RET_KILL_PROCESS (0x80000000)</option>
+              <option value="1">SECCOMP_RET_KILL_THREAD (0x00000000)</option>
+              <option value="2">SECCOMP_RET_TRAP (0x00030000)</option>
+              <option value="3">SECCOMP_RET_ERRNO | ENOSYS (0x00050026)</option>
+              <option value="4">SECCOMP_RET_USER_NOTIF (0x7fc00000)</option>
+              <option value="5">SECCOMP_RET_TRACE (0x7ff00000)</option>
+              <option value="6">SECCOMP_RET_LOG (0x7ffc0000)</option>
+              <option value="7" selected>SECCOMP_RET_ALLOW (0x7fff0000)</option>
+            </select>
+          </div>
+        </div>
+        <div class="sim-output" id="seccomp-sim-out"></div>
+      </div>
+
+      <h3 id="seccomp-proc">2.5 <code>/proc</code> 接口与审计日志规则</h3>
+      <ul>
+        <li><code>/proc/sys/kernel/seccomp/actions_avail</code>（只读，4.14+）：按优先级从高到低列出当前内核支持的动作名。在本机 Linux 6.8 上实测输出为：<code>kill_process kill_thread trap errno user_notif trace log allow</code>。</li>
+        <li><code>/proc/sys/kernel/seccomp/actions_logged</code>（读写，4.14+）：控制允许写入内核审计日志的动作列表。注意无法把 <code>allow</code> 写入此文件（报错 <code>EINVAL</code>）。</li>
+        <li><strong>审计日志决策链</strong>（4.14+）：<code>ALLOW</code> 永不记录 → <code>KILL_PROCESS</code> / <code>KILL_THREAD</code> 若在 <code>actions_logged</code> 中则记录 → 带有 <code>SECCOMP_FILTER_FLAG_LOG</code> 且动作在 <code>actions_logged</code> 中则记录 → 若开启了内核审计且该进程正在被审计（如 <code>autrace</code>）则记录 → 否则不记录。</li>
+        <li><code>/proc/[pid]/status</code> 可观测字段：<code>Seccomp</code>（<code>0</code>=disabled, <code>1</code>=strict, <code>2</code>=filter）、<code>Seccomp_filters</code>（已挂接过滤器层数）、<code>NoNewPrivs</code>（<code>0</code> 或 <code>1</code>）。</li>
+      </ul>
+    </section>
+
+    <!-- Section 3 -->
+    <section id="oci-mapping">
+      <h2>3. 概念 → OCI / runc / Docker 配置对应</h2>
+      <p>
+        W1 的目标是打通“内核概念 ↔ OCI 运行时配置字段”的映射关系，为 W2 修改 OCI bundle 的 <code>config.json</code> 并用 <code>runc</code> 实测 deny 做好准备。下面字段均已对照本机 <code>runc spec</code> 生成的 <code>ociVersion: 1.2.1</code> 规范核实。
+      </p>
+
+      <h3 id="oci-cap">3.1 OCI <code>process.capabilities</code> 与 <code>process.noNewPrivileges</code></h3>
+      <div class="grid-2">
+        <div>
+          <pre><code><span class="c-cmt">// 本机 runc spec 生成的默认 config.json 片段</span>
+<span class="c-str">"process"</span>: {
+  <span class="c-str">"user"</span>: { <span class="c-str">"uid"</span>: <span class="c-num">0</span>, <span class="c-str">"gid"</span>: <span class="c-num">0</span> },
+  <span class="c-str">"capabilities"</span>: {
+    <span class="c-str">"bounding"</span>:    [<span class="c-str">"CAP_AUDIT_WRITE"</span>, <span class="c-str">"CAP_KILL"</span>, <span class="c-str">"CAP_NET_BIND_SERVICE"</span>],
+    <span class="c-str">"effective"</span>:   [<span class="c-str">"CAP_AUDIT_WRITE"</span>, <span class="c-str">"CAP_KILL"</span>, <span class="c-str">"CAP_NET_BIND_SERVICE"</span>],
+    <span class="c-str">"permitted"</span>:   [<span class="c-str">"CAP_AUDIT_WRITE"</span>, <span class="c-str">"CAP_KILL"</span>, <span class="c-str">"CAP_NET_BIND_SERVICE"</span>],
+    <span class="c-str">"inheritable"</span>: [],
+    <span class="c-str">"ambient"</span>:     []
+  },
+  <span class="c-str">"noNewPrivileges"</span>: <span class="c-kw">true</span>
+}</code></pre>
+        </div>
+        <div class="card">
+          <h4>字段与内核语义一一对应</h4>
+          <ul style="font-size:13.5px; margin-bottom:0;">
+            <li><code>bounding / effective / permitted / inheritable / ambient</code>：精确对应线程的 5 组能力位图。runc 在启动容器入口进程前通过 <code>libcap</code> 与 <code>prctl(PR_CAPBSET_DROP)</code>、<code>prctl(PR_CAP_AMBIENT_RAISE)</code> 设置好这些集合。</li>
+            <li><strong>对比安全水位</strong>：
+              <ul>
+                <li><code>runc spec</code> 默认极度保守，只给 3 个能力（连 <code>CAP_CHOWN</code>、<code>CAP_NET_RAW</code> 都不给）。</li>
+                <li>Docker 默认比 runc 宽松些，保留约 14 个常见能力（如 <code>CAP_CHOWN</code>、<code>CAP_DAC_OVERRIDE</code>、<code>CAP_FOWNER</code>、<code>CAP_SETUID</code>、<code>CAP_SETGID</code>、<code>CAP_NET_RAW</code> 等），但<strong>严格剔除 <code>CAP_SYS_ADMIN</code>、<code>CAP_NET_ADMIN</code>、<code>CAP_SYS_MODULE</code>、<code>CAP_SYS_PTRACE</code> 等高危能力</strong>。</li>
+              </ul>
+            </li>
+            <li><code>noNewPrivileges: true</code>：对应 <code>prctl(PR_SET_NO_NEW_PRIVS, 1)</code>。runc 会把它设在配置 seccomp 之前，既能防止容器内 suid 程序提权，也保证即便在 rootless/无 <code>CAP_SYS_ADMIN</code> 环境下安装 Seccomp Filter 也能成功。</li>
+            <li><strong>Docker CLI 对应</strong>：<code>--cap-drop=ALL --cap-add=NET_ADMIN</code>、<code>--security-opt=no-new-privileges:true</code>。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="oci-seccomp">3.2 OCI <code>linux.seccomp</code> 字段完整映射</h3>
+      <p>
+        OCI Runtime Spec 的 <code>linux.seccomp</code> 并不让你写原始 BPF 字节码，而是声明 JSON 规则，由 runc 调用 <code>libseccomp</code> 翻译成符合 <code>seccomp(2)</code> 的 cBPF 程序（包含对 <code>arch</code> 和 x32 ABI 的安全检查），再通过 <code>seccomp(SECCOMP_SET_MODE_FILTER, flags, &amp;prog)</code> 注入容器进程。
+      </p>
+
+      <div class="grid-2">
+        <div>
+          <pre><code><span class="c-cmt">// W2 实战预告：拦截非启动必需的系统调用（如 mkdir / unshare / sethostname）</span>
+<span class="c-str">"linux"</span>: {
+  <span class="c-str">"seccomp"</span>: {
+    <span class="c-str">"defaultAction"</span>: <span class="c-str">"SCMP_ACT_ALLOW"</span>,
+    <span class="c-str">"architectures"</span>: [
+      <span class="c-str">"SCMP_ARCH_X86_64"</span>,
+      <span class="c-str">"SCMP_ARCH_X86"</span>,
+      <span class="c-str">"SCMP_ARCH_X32"</span>
+    ],
+    <span class="c-str">"flags"</span>: [<span class="c-str">"SECCOMP_FILTER_FLAG_LOG"</span>],
+    <span class="c-str">"syscalls"</span>: [
+      {
+        <span class="c-str">"names"</span>: [<span class="c-str">"sethostname"</span>, <span class="c-str">"unshare"</span>],
+        <span class="c-str">"action"</span>: <span class="c-str">"SCMP_ACT_ERRNO"</span>,
+        <span class="c-str">"errnoRet"</span>: <span class="c-num">1</span>  <span class="c-cmt">// EPERM</span>
+      },
+      {
+        <span class="c-str">"names"</span>: [<span class="c-str">"clone"</span>],
+        <span class="c-str">"action"</span>: <span class="c-str">"SCMP_ACT_ERRNO"</span>,
+        <span class="c-str">"errnoRet"</span>: <span class="c-num">1</span>,
+        <span class="c-str">"args"</span>: [{
+          <span class="c-str">"index"</span>: <span class="c-num">0</span>,
+          <span class="c-str">"value"</span>: <span class="c-num">268435456</span>, <span class="c-cmt">// CLONE_NEWUSER</span>
+          <span class="c-str">"op"</span>: <span class="c-str">"SCMP_CMP_MASKED_EQ"</span>,
+          <span class="c-str">"valueTwo"</span>: <span class="c-num">268435456</span>
+        }]
+      }
+    ]
+  }
+}</code></pre>
+        </div>
+        <div class="table-wrap" style="margin:0;">
+          <table>
+            <thead>
+              <tr>
+                <th>OCI JSON 字段</th>
+                <th>内核 / <code>seccomp(2)</code> 对应语义</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>defaultAction</code> / <code>defaultErrnoRet</code></td>
+                <td>未命中任何规则时的默认动作。生产安全基线（如 Docker 默认）用 <code>SCMP_ACT_ERRNO</code>（白名单模式）；W2 最小 deny 实验可先设 <code>SCMP_ACT_ALLOW</code> 再单独拦截目标调用，便于排障定位。</td>
+              </tr>
+              <tr>
+                <td><code>architectures</code></td>
+                <td>对应 <code>seccomp_data.arch</code>（如 <code>SCMP_ARCH_X86_64</code> → <code>AUDIT_ARCH_X86_64</code>）。防止通过 32 位兼容调用号混淆绕过。</td>
+              </tr>
+              <tr>
+                <td><code>flags</code></td>
+                <td>透传给 <code>seccomp(2)</code> 的 flag，如 <code>SECCOMP_FILTER_FLAG_LOG</code>、<code>SECCOMP_FILTER_FLAG_SPEC_ALLOW</code>。</td>
+              </tr>
+              <tr>
+                <td><code>syscalls[].names</code></td>
+                <td>由 <code>libseccomp</code> 映射为当前架构的 <code>seccomp_data.nr</code>。</td>
+              </tr>
+              <tr>
+                <td><code>syscalls[].action</code> &amp; <code>errnoRet</code></td>
+                <td>对应 <code>SECCOMP_RET_*</code>：<br/>• <code>SCMP_ACT_ALLOW</code> ↔ <code>SECCOMP_RET_ALLOW</code><br/>• <code>SCMP_ACT_ERRNO</code> + <code>errnoRet</code> ↔ <code>SECCOMP_RET_ERRNO | errno</code><br/>• <code>SCMP_ACT_TRAP</code> ↔ <code>SECCOMP_RET_TRAP</code><br/>• <code>SCMP_ACT_KILL_PROCESS</code> ↔ <code>SECCOMP_RET_KILL_PROCESS</code><br/>• <code>SCMP_ACT_KILL_THREAD</code> (<code>SCMP_ACT_KILL</code>) ↔ <code>SECCOMP_RET_KILL_THREAD</code><br/>• <code>SCMP_ACT_TRACE</code> ↔ <code>SECCOMP_RET_TRACE</code><br/>• <code>SCMP_ACT_LOG</code> ↔ <code>SECCOMP_RET_LOG</code><br/>• <code>SCMP_ACT_NOTIFY</code> ↔ <code>SECCOMP_RET_USER_NOTIF</code></td>
+              </tr>
+              <tr>
+                <td><code>syscalls[].args[]</code></td>
+                <td>过滤 <code>seccomp_data.args[index]</code>（<code>0..5</code>），支持 <code>SCMP_CMP_EQ</code>、<code>NE</code>、<code>LT</code>、<code>LE</code>、<code>GT</code>、<code>GE</code>、<code>MASKED_EQ</code>（<code>(arg &amp; value) == valueTwo</code>）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h3 id="w2-preview">3.3 本地核对命令与 W2 OCI Bundle 实验预告</h3>
+      <div class="card">
+        <h4>今天可在本地 Linux 终端执行的只读观察命令（验证概念）</h4>
+        <pre><code><span class="c-cmt"># 1. 查看当前 shell 或沙箱进程的 UID、五组 Capabilities、NoNewPrivs 和 Seccomp 状态</span>
+grep -E <span class="c-str">'^(Uid|Gid|Cap|NoNewPrivs|Seccomp)'</span> /proc/self/status
+
+<span class="c-cmt"># 2. 用 capsh 把十六进制 CapBnd/CapEff 解码成人类可读的能力名列表</span>
+capsh --print
+
+<span class="c-cmt"># 3. 查看当前内核支持的 cap 上限与 seccomp 返回动作优先级列表</span>
+cat /proc/sys/kernel/cap_last_cap
+cat /proc/sys/kernel/seccomp/actions_avail
+
+<span class="c-cmt"># 4. 对比 Docker 默认容器内的能力集与 Seccomp 模式（不会修改宿主）</span>
+docker run --rm alpine grep -E <span class="c-str">'^(Cap|NoNewPrivs|Seccomp)'</span> /proc/self/status</code></pre>
+        <div class="callout callout-tip" style="margin-bottom:0;">
+          <span class="callout-title">W2 OCI Bundle 实操预告（R1 实验）</span>
+          W2 将使用 <code>runc spec</code> 生成真实 bundle，完成 <code>create → state → start → state → kill → delete</code> 生命周期后：
+          <ol style="margin-bottom:0;">
+            <li>对照 <code>CAP_NET_ADMIN</code>：不加与加上 <code>CAP_NET_ADMIN</code> 时在容器内执行 <code>ip link add dummy0 type dummy</code> 的错误码差异（<code>RTNETLINK answers: Operation not permitted</code>）。</li>
+            <li>对照 <code>seccomp</code>：选一个目标程序明确调用、且<strong>非容器启动/glibc 初始化必需</strong>的系统调用（例如对 <code>mkdir</code> 或 <code>uname</code> 或特定演示程序调用配置 <code>SCMP_ACT_ERRNO</code> 返回 <code>EPERM</code>），保存 <code>config.json</code> diff 与报错输出作为 W2 证据。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4 -->
+    <section id="quiz">
+      <h2>4. W1 验收自测题（面试模拟：解释 + 依据）</h2>
+      <p>尝试不看上文自己作答，再点击展开核对要点：</p>
+
+      <details>
+        <summary>Q1：为什么不能只在容器 config.json 里清空 <code>effective</code> 和 <code>permitted</code>，而必须同时把高危能力从 <code>bounding</code> 集合中剔除？</summary>
+        <p style="font-size:13.5px; margin-bottom:0;">
+          <strong>答案要点：</strong>如果容器内进程以 <code>UID 0</code>（root）运行，或者容器镜像里存在设置了 <code>setuid-root</code> / 文件能力（<code>security.capability</code>）的可执行文件，那么当发生 <code>execve(2)</code> 时，内核会根据公式 <code>P'(permitted) = (P(inheritable) &amp; F(inheritable)) | (F(permitted) &amp; P(bounding)) | P'(ambient)</code> 重新计算能力（对 root 而言 <code>F(permitted)</code> 等价于全 1）。只要能力还在 <code>P(bounding)</code> 里，新进程就会重新拿到该能力！<code>Bounding</code> 是跨 <code>execve</code> 获取能力的硬上限且只能单向丢弃。
+        </p>
+      </details>
+
+      <details>
+        <summary>Q2：一个非 root 进程想在运行前给自己挂一个 Seccomp Filter，为什么直接调 <code>seccomp(SECCOMP_SET_MODE_FILTER, ...)</code> 会报错 <code>EACCES</code>？</summary>
+        <p style="font-size:13.5px; margin-bottom:0;">
+          <strong>答案要点：</strong><code>seccomp(2)</code> 要求调用线程要么在当前 User Namespace 中拥有 <code>CAP_SYS_ADMIN</code>，要么已设置 <code>no_new_privs</code>（<code>prctl(PR_SET_NO_NEW_PRIVS, 1)</code>），否则返回 <code>EACCES</code>。这是因为如果允许无特权进程随意安装过滤器后再 <code>execve</code> 一个 <code>setuid-root</code> 程序，恶意过滤器可以截获该特权程序降权时调用的 <code>setuid()</code> 并伪造返回 0，诱导特权程序在依然保有 root 权限的情况下替攻击者执行操作。开启 <code>no_new_privs</code> 后，后续 <code>execve</code> 永远不会抬升权限，从而堵死了该攻击路径。
+        </p>
+      </details>
+
+      <details>
+        <summary>Q3：为什么 <code>CAP_SYS_ADMIN</code> 被称为“the new root”？现代内核（5.8/5.9）和容器运行时怎么处理它？</summary>
+        <p style="font-size:13.5px; margin-bottom:0;">
+          <strong>答案要点：</strong>早期内核把 mount/umount、pivot_root、绝大多数 namespace 创建/切换（clone/unshare/setns）、sethostname、挂起目标进程的 seccomp（<code>PTRACE_O_SUSPEND_SECCOMP</code>）、不设 <code>no_new_privs</code> 装 seccomp、device cgroup 修改等大量异构特权全归入了 <code>CAP_SYS_ADMIN</code>，使其几乎等价于完整 root 权限。Linux 5.8/5.9 陆续拆出了 <code>CAP_BPF</code>、<code>CAP_PERFMON</code>、<code>CAP_CHECKPOINT_RESTORE</code> 等更小能力；容器运行时（Docker/runc）默认彻底剔除 <code>CAP_SYS_ADMIN</code>。
+        </p>
+      </details>
+
+      <details>
+        <summary>Q4：如果容器里先后安装了两个 Seccomp Filter，Filter 1 对 <code>ptrace</code> 返回 <code>SECCOMP_RET_ERRNO</code>，Filter 2 对 <code>ptrace</code> 返回 <code>SECCOMP_RET_ALLOW</code>，最终会发生什么？</summary>
+        <p style="font-size:13.5px; margin-bottom:0;">
+          <strong>答案要点：</strong><code>ptrace</code> 会被拒绝并返回 <code>errno</code>。多过滤器安装后按<strong>逆序（Filter 2 → Filter 1）全部执行</strong>，内核按“有符号最小值 / 最严格动作优先”规则裁决：<code>KILL_PROCESS &lt; KILL_THREAD &lt; TRAP &lt; ERRNO &lt; USER_NOTIF &lt; TRACE &lt; LOG &lt; ALLOW</code>。因此后装的 Filter 2 无法通过返回 <code>ALLOW</code> 来放宽先装的 Filter 1 的限制——Seccomp 只能越加越严。
+        </p>
+      </details>
+
+      <details>
+        <summary>Q5：如果我在 OCI <code>linux.seccomp</code> 中把 <code>open</code> 系统调用加入了黑名单返回 <code>EPERM</code>，为什么在现代 Ubuntu/Debian 容器里跑 <code>cat /etc/passwd</code> 还是成功了？</summary>
+        <p style="font-size:13.5px; margin-bottom:0;">
+          <strong>答案要点：</strong>这是 <code>seccomp(2)</code> Caveats 中明确指出的 glibc wrapper 差异：从 glibc 2.26 起，C 库的 <code>open()</code> 封装函数底层在所有架构上改成了调用 <code>openat(2)</code>（或 <code>openat2(2)</code>），根本没有触发 <code>open</code> 系统调用号！同样地，<code>fork()</code> 实际调 <code>clone()</code>，<code>exit()</code> 实际调 <code>exit_group()</code>。因此配置规则必须以 <code>strace</code> 观察到的真实内核系统调用为准，且生产应使用白名单模式。
+        </p>
+      </details>
+    </section>
+  </main>
+</div>
+
+<script>
+  function updateCapSim() {
+    const ruid0 = document.getElementById('sim-ruid0').checked;
+    const noroot = document.getElementById('sim-noroot').checked;
+    const pbnd = document.getElementById('sim-pbnd').checked;
+    const pprm = document.getElementById('sim-pprm').checked;
+    const pinh = document.getElementById('sim-pinh').checked;
+    let pamb = document.getElementById('sim-pamb').checked;
+    const fprm = document.getElementById('sim-fprm').checked;
+    const finh = document.getElementById('sim-finh').checked;
+    const feff = document.getElementById('sim-feff').checked;
+    const suid = document.getElementById('sim-suid').checked;
+
+    const out = document.getElementById('cap-sim-out');
+    let notes = [];
+
+    // Ambient invariant check
+    if (pamb && !(pprm && pinh)) {
+      notes.push('⚠ 不变量提醒：P(ambient) 必须同时属于 P(permitted) 和 P(inheritable)，实际运行时内核不允许只设置 Ambient。这里按无效/未满足不变量提示。');
+    }
+
+    const fileHasCaps = fprm || finh || feff;
+    const isPrivFile = fileHasCaps || suid;
+
+    // Effective notional file caps for root when !noroot
+    let effFprm = fprm;
+    let effFinh = finh;
+    let effFeff = feff;
+    let rootApplied = false;
+
+    // Exception in man page: setuid-root with real UID != 0 and file has caps attached honors real file caps.
+    // Simplified model: if ruid0 && !noroot && !(suid && fileHasCaps)
+    if (ruid0 && !noroot) {
+      if (suid && fileHasCaps) {
+        notes.push('触发 root 例外规则：setuid-root 文件自身带文件能力时，内核严格遵守文件真实 F() 而非假想全 1。');
+      } else {
+        effFprm = true;
+        effFinh = true;
+        effFeff = true;
+        rootApplied = true;
+        notes.push('应用 root 特殊规则（未启用 SECBIT_NOROOT）：概念上把 F(permitted)=1、F(inheritable)=1、F(effective)=1。');
+      }
+    } else if (ruid0 && noroot) {
+      notes.push('已开启 SECBIT_NOROOT：UID 0 不再获得特殊优待，完全按文件真实 F() 推导。');
+    }
+
+    const nextAmb = isPrivFile ? false : (pamb && pprm && pinh);
+    if (isPrivFile && pamb) {
+      notes.push('目标文件是特权文件（带 file caps 或 suid/sgid），P\'(ambient) 被强制清零。');
+    }
+
+    const nextPrm = (pinh && effFinh) || (effFprm && pbnd) || nextAmb;
+    const nextEff = effFeff ? nextPrm : nextAmb;
+    const nextInh = pinh;
+    const nextBnd = pbnd;
+
+    // Capability-dumb check: when file has F(effective)=1 (not just root notional), must obtain all F(permitted)
+    let dumbError = false;
+    if (feff && fprm && !nextPrm) {
+      dumbError = true;
+    }
+
+    let html = '';
+    if (dumbError) {
+      html += '<div class="pill pill-err" style="display:inline-block; margin-bottom:10px;">execve(2) 失败返回 EPERM！（Capability-dumb 安全检查：文件设了 F(effective)=1 但 P(bounding) 屏蔽了 F(permitted)）</div>';
+    }
+    html += '<div><strong>execve(2) 计算结果 P\'()：</strong></div>';
+    html += '<div class="sim-pills">';
+    html += `<span class="pill ${nextEff ? 'pill-on' : 'pill-off'}">P'(effective) = ${nextEff ? '1 (生效)' : '0'}</span>`;
+    html += `<span class="pill ${nextPrm ? 'pill-on' : 'pill-off'}">P'(permitted) = ${nextPrm ? '1' : '0'}</span>`;
+    html += `<span class="pill ${nextInh ? 'pill-on' : 'pill-off'}">P'(inheritable) = ${nextInh ? '1' : '0'}</span>`;
+    html += `<span class="pill ${nextBnd ? 'pill-on' : 'pill-off'}">P'(bounding) = ${nextBnd ? '1' : '0'}</span>`;
+    html += `<span class="pill ${nextAmb ? 'pill-on' : 'pill-off'}">P'(ambient) = ${nextAmb ? '1' : '0'}</span>`;
+    html += '</div>';
+
+    if (notes.length > 0) {
+      html += '<ul style="margin:10px 0 0; font-size:12.5px; color:var(--text-muted);">';
+      notes.forEach(n => { html += `<li>${n}</li>`; });
+      html += '</ul>';
+    } else if (!rootApplied) {
+      html += '<div style="margin-top:8px; font-size:12.5px; color:var(--text-muted);">纯非特权常规计算：P\'(permitted) = (P(inh)&amp;F(inh)) | (F(prm)&amp;P(bnd)) | P\'(amb)。</div>';
+    }
+
+    out.innerHTML = html;
+  }
+
+  function resetCapSim() {
+    document.getElementById('sim-ruid0').checked = false;
+    document.getElementById('sim-noroot').checked = false;
+    document.getElementById('sim-pbnd').checked = true;
+    document.getElementById('sim-pprm').checked = false;
+    document.getElementById('sim-pinh').checked = false;
+    document.getElementById('sim-pamb').checked = false;
+    document.getElementById('sim-fprm').checked = false;
+    document.getElementById('sim-finh').checked = false;
+    document.getElementById('sim-feff').checked = false;
+    document.getElementById('sim-suid').checked = false;
+    updateCapSim();
+  }
+
+  const secActions = [
+    { name: 'SECCOMP_RET_KILL_PROCESS', hex: '0x80000000', desc: '杀死整个进程（全线程组）并 core dump' },
+    { name: 'SECCOMP_RET_KILL_THREAD',  hex: '0x00000000', desc: '仅杀死触发 syscall 的当前线程' },
+    { name: 'SECCOMP_RET_TRAP',         hex: '0x00030000', desc: '不执行 syscall，向线程发送可捕获的 SIGSYS' },
+    { name: 'SECCOMP_RET_ERRNO',        hex: '0x00050000', desc: '不执行 syscall，向用户态返回指定 errno' },
+    { name: 'SECCOMP_RET_USER_NOTIF',   hex: '0x7fc00000', desc: '挂起并通知用户态 supervisor 进程处理' },
+    { name: 'SECCOMP_RET_TRACE',        hex: '0x7ff00000', desc: '通知 ptrace tracer；无 tracer 时返回 ENOSYS' },
+    { name: 'SECCOMP_RET_LOG',          hex: '0x7ffc0000', desc: '记录审计日志后放行执行 syscall' },
+    { name: 'SECCOMP_RET_ALLOW',        hex: '0x7fff0000', desc: '正常执行 syscall（不记录日志）' }
+  ];
+
+  function updateSeccompSim() {
+    const i1 = parseInt(document.getElementById('sec-f1').value, 10);
+    const i2 = parseInt(document.getElementById('sec-f2').value, 10);
+    const winnerIdx = Math.min(i1, i2);
+    const winnerSource = (i2 <= i1) ? 'Filter 2（后装先执行且优先级更高或相等）' : 'Filter 1（虽然较后执行，但动作更严格）';
+    const w = secActions[winnerIdx];
+    const out = document.getElementById('seccomp-sim-out');
+    out.innerHTML = `
+      <div><strong>执行顺序：</strong>先执行 <code>Filter 2</code>（返回 <code>${secActions[i2].name}</code>），再执行 <code>Filter 1</code>（返回 <code>${secActions[i1].name}</code>）——注意两层均会运行，不会短路。</div>
+      <div style="margin-top:8px;"><strong>最终裁决（<code>min_t</code> 选最严格）：</strong>
+        <span class="pill ${winnerIdx <= 3 ? 'pill-err' : 'pill-on'}">${w.name} (${w.hex})</span>
+      </div>
+      <div style="margin-top:6px; font-size:12.5px; color:var(--text-muted);">
+        胜出源：${winnerSource}。效果：${w.desc}。
+      </div>
+    `;
+  }
+
+  function filterCapsTable() {
+    const q = document.getElementById('cap-filter').value.trim().toLowerCase();
+    const rows = document.querySelectorAll('#caps-table tbody tr');
+    rows.forEach(tr => {
+      const text = tr.innerText.toLowerCase();
+      tr.style.display = text.includes(q) ? '' : 'none';
+    });
+  }
+
+  // Init simulators
+  updateCapSim();
+  updateSeccompSim();
+</script>
+</body>
+</html>

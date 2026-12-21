@@ -1,0 +1,36 @@
+# External course materials
+/cs695/
+
+# Archives & downloaded toolchains
+*.tar.gz
+*.tgz
+*.zip
+
+# Go build & test artifacts
+/Code/W1-GoBase/hello
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+bin/
+
+# Backups & temporary files
+*.bak
+*.swp
+*.tmp
+*~
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
